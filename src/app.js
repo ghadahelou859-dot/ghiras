@@ -176,6 +176,9 @@ const total = (r) => (r?.inside || 0) + (r?.manual || 0);
 const active = (k = today()) =>
   s.items.filter((x) => x.created <= k && (!x.archived || x.archived > k));
 function target(x, k = today()) {
+  return record(x.id, k).goal ?? plannedTarget(x, k);
+}
+function plannedTarget(x, k = today()) {
   if (x.fixed) return x.fixed;
   const p = x.plan;
   let n = 0;
@@ -185,7 +188,7 @@ function target(x, k = today()) {
       let t = p.base;
       for (const d of Object.keys(s.records).sort()) {
         if (d < p.anchor || d >= k) continue;
-        if (total(record(x.id, d)) >= t) {
+        if (total(record(x.id, d)) >= (record(x.id, d).goal ?? t)) {
           n++;
           t = Math.min(p.max, p.base + Math.floor(n / p.interval) * p.step);
         }
@@ -220,6 +223,8 @@ function aggregate(filter = () => true) {
     a.shared += v.reduce((n, r) => n + r.shared, 0);
     if (v.some((r) => total(r) > 0)) a.days++;
   }
+  for (const [k, x] of Object.entries(s.extraDays || {}))
+    if (filter(k)) a.inside += extraTotal(x);
   return a;
 }
 function streak(k = today(), complete = false) {
@@ -365,7 +370,126 @@ function go(p) {
   render();
   window.scrollTo(0, 0);
 }
+const extraTotal = (x) => (x ? x.qty + x.others : 0);
+function guestExtra(k) {
+  const pool =
+    s.extraLibrary ??
+    [
+      "سبحان الله وبحمده",
+      "لا إله إلا الله",
+      "لا حول ولا قوة إلا بالله",
+      "أستغفر الله وأتوب إليه",
+    ].map((arabic_text, i) => ({
+      id: String(i),
+      arabic_text,
+      goal: [10, 15, 10, 20][i],
+    }));
+  if (!pool.length) return;
+  const past = Object.values(s.extraDays);
+  let cycle = past.reduce((n, x) => Math.max(n, x.cycle), 1);
+  const seen = new Set(
+    past.filter((x) => x.cycle === cycle).map((x) => x.item),
+  );
+  let choice = pool.find((x) => !seen.has(x.id));
+  if (!choice) {
+    cycle++;
+    choice = pool[0];
+  }
+  s.extraDays[k] = {
+    day: k,
+    item: choice.id,
+    text: choice.arabic_text,
+    goal: choice.goal,
+    cycle,
+    qty: 0,
+    others: 0,
+    revision: 0,
+  };
+}
+function extraTap(k, delta) {
+  const x = s.extraDays[k];
+  if (k !== today() || !x) return render();
+  if (delta < 0 && !x.qty) return;
+  x.qty += delta;
+  x.revision++;
+  if (account) {
+    x.pending = true;
+    schedule();
+  }
+  save();
+  showExtra();
+}
+function showExtra() {
+  const k = today();
+  s.extraDays ??= {};
+  if (!account && !s.extraDays[k] && daily(k).done) guestExtra(k);
+  const x = s.extraDays[k];
+  if (page === "history") {
+    const list = Object.keys(s.extraDays).filter(inPeriod).sort().reverse();
+    if (list.length)
+      $("view").insertAdjacentHTML(
+        "beforeend",
+        '<section class="card"><h2>سجلّ غِراس إضافية</h2>' +
+          list
+            .map((d) => {
+              const r = s.extraDays[d];
+              return `<p><time>${d}</time> · ${esc(r.text)} <b>${fmt(extraTotal(r))} / ${fmt(r.goal)}</b></p>`;
+            })
+            .join("") +
+          "</section>",
+      );
+    return;
+  }
+  if (!["home", "adhkar"].includes(page)) return;
+  if (!x) {
+    if (account && daily(k).done)
+      $("view").insertAdjacentHTML(
+        "beforeend",
+        '<p class="card">أتممت وردك. يظهر اقتراح غِراس إضافية عند توفره بعد المزامنة.</p>',
+      );
+    return;
+  }
+  const count = extraTotal(x);
+  if (!$("extra"))
+    (
+      $("view").querySelector(".hero") || $("view").firstElementChild
+    ).insertAdjacentHTML(
+      "afterend",
+      '<section id="extra" class="card"></section>',
+    );
+  const el = $("extra");
+  if (!el.firstChild) {
+    el.innerHTML = `<div class="eyebrow">غِراس إضافية · حتى منتصف الليل</div><h2>${esc(x.text)}</h2><p class="muted">ذكر اختياري لهدف شخصي، لا يؤثر في استمراريتك.</p>
+ <p id="extraProgress" aria-live="polite"></p><div class="actions"><button class="primary" onclick="extraTap('${k}',1)">تسجيل ذكر إضافي</button><button id="extraUndo" class="ghost" onclick="extraTap('${k}',-1)">تراجع على هذا الجهاز</button><button onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "إخفاء العدد"}</button></div>`;
+  }
+  $("extraProgress").textContent = s.quiet
+    ? ""
+    : fmt(count) + " من " + fmt(x.goal) + (count >= x.goal ? " · تمّ 🌱" : "");
+  $("extraUndo").disabled = !x.qty;
+}
+let displayedDay;
+function checkDay() {
+  if (today() !== displayedDay) {
+    render();
+    schedule();
+  }
+}
+function midnight() {
+  const now = new Date();
+  setTimeout(
+    () => {
+      checkDay();
+      midnight();
+    },
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now + 50,
+  );
+}
+document.addEventListener("visibilitychange", checkDay);
+addEventListener("focus", checkDay);
+midnight();
+
 function render() {
+  displayedDay = today();
   let title = pages.find((x) => x[0] === page)?.[2] || "الإعدادات";
   $("heading").textContent = title;
   $("date").textContent = (s.offset ? "محاكاة اليوم • " : "") + today();
@@ -379,6 +503,7 @@ function render() {
   $("view").innerHTML = (
     { home, adhkar, community, library, history, admin, settings }[page] || home
   )();
+  showExtra();
   save();
   const svg = document.querySelector(".garden > svg");
   if (svg && page === "home")
@@ -390,6 +515,7 @@ function render() {
       })),
       night(),
       theme,
+      season(),
     );
   if (svg && page === "community") {
     const n = account ? s.totals?.total || 0 : 785420 + aggregate().shared;
@@ -404,6 +530,7 @@ function render() {
       ),
       night(),
       theme,
+      season(),
     );
   }
   if (page === "admin" && canManage) loadAdmin();
@@ -458,6 +585,7 @@ function tap(id, delta) {
   let r = record(id, today(), true),
     was = total(r) >= target(x);
   if (delta > 0) {
+    r.goal ??= target(x);
     const eid = enqueue(id, today(), "counter", 1);
     r.inside++;
     if (s.share) r.shared++;
@@ -516,7 +644,7 @@ function editItem(id) {
     $("planPreview").textContent =
       m < a
         ? "الهدف النهائي لا يقل عن البداية."
-        : `الهدف: ${a} ← ${Math.min(m, a + b)} ← ${Math.min(m, a + 2 * b)} كل ${d.get("interval")} أيام؛ حتى ${m}. تعديل الخطة يبدأ مرحلة جديدة من اليوم.`;
+        : `الهدف: ${a} ← ${Math.min(m, a + b)} ← ${Math.min(m, a + 2 * b)} كل ${d.get("interval")} أيام؛ حتى ${m}. يبقى هدف اليوم محفوظًا إذا سبق تسجيل ذكر فيه.`;
   }
   f.oninput = pv;
   pv();
@@ -537,6 +665,12 @@ function editItem(id) {
         toast("تحقق من الهدف النهائي");
         return;
       }
+      // Preserve goals in older guest records when replacing a plan.
+      if (x)
+        for (const date of Object.keys(s.records).sort()) {
+          const previous = s.records[date][x.id];
+          if (previous && total(previous)) previous.goal ??= target(x, date);
+        }
       item.plan = {
         start: st,
         base: st,
@@ -584,6 +718,7 @@ function manualForm(id) {
     }
     let r = record(x.id, k, true),
       n = num(d.get("n"));
+    if (n || r.manual) r.goal ??= target(x, k);
     enqueue(x.id, k, "manual", d.get("op") === "set" ? n - r.manual : n);
     r.manual = d.get("op") === "set" ? n : r.manual + n;
     closeModal();
@@ -712,7 +847,7 @@ function history() {
     (_, i) => {
       let k = shift(first, i),
         d = daily(k);
-      return `<div class="${d.done ? "done" : d.all ? "partial" : ""}" title="${k}: ${d.all}">${i + 1}</div>`;
+      return `<div class="${d.done ? "done" : d.all ? "partial" : ""}" title="${k}: ${d.all + extraTotal(s.extraDays?.[k])}">${i + 1}</div>`;
     },
   ).join(
     "",
@@ -723,7 +858,7 @@ function history() {
       .filter(inPeriod)
       .map(
         (k) =>
-          `<div class="entry row"><span>${k}</span><b>${fmt(daily(k).all)} ${daily(k).done ? "✓" : ""}</b></div>`,
+          `<div class="entry row"><span>${k}</span><b>${fmt(daily(k).all + extraTotal(s.extraDays?.[k]))} ${daily(k).done ? "✓" : ""}</b></div>`,
       )
       .join("") || '<p class="muted">لا تسجيلات بعد.</p>'
   }</div><div class="card"><h2>بطاقة حديقتي للمشاركة</h2><p class="muted">الأعداد مخفية افتراضيًا.</p><label><input type="checkbox" ${shareNumbers ? "checked" : ""} onchange="shareNumbers=this.checked"> إظهار الأعداد في البطاقة</label><button class="primary" onclick="shareCard()">إنشاء بطاقة PNG</button> <button onclick="exportCSV()">تصدير سجل CSV</button></div>`;

@@ -15,6 +15,7 @@ owner = str(uuid.uuid4())
 plans, events, prefs = [], {}, []
 admin = False
 requests = []
+subtotals = {}
 
 
 def api(route):
@@ -35,6 +36,14 @@ def api(route):
                 count_delta=e['delta'], community_eligible=e['share'], reversal_of=e['undo'],
                 local_day=e['day'], received_at=str(len(events)))
         result = None
+    elif name == 'ghiras_extra_sync':
+        device = body['device']
+        for update in body['updates']:
+            if update['revision'] > subtotals.get(device, (0, 0))[1]:
+                subtotals[device] = (update['qty'], update['revision'])
+        qty, revision = subtotals.get(device, (0, 0))
+        result = [dict(day=body['local_today'],item=owner,text='ذكر إضافي',goal=5,cycle=1,
+                       qty=qty,revision=revision,others=sum(v[0] for k,v in subtotals.items() if k!=device))] if events else []
     elif name == 'ghiras_events':
         result = list(events.values())
     elif name == 'ghiras_preferences':
@@ -91,6 +100,31 @@ with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(S
             page.evaluate("tap(s.items[0].id,-1);sync()")
             page.wait_for_function('!busy && !s.queue.length')
             assert page.evaluate('aggregate().shared')==0
+            c.set_offline(True)
+            page.locator('#extra .primary').click()
+            assert page.evaluate('s.extraDays[today()].pending')
+            c.set_offline(False)
+            page.evaluate('sync()')
+            page.wait_for_function('!busy && !s.extraDays[today()].pending')
+            second=browser.new_context(service_workers='block')
+            second.route('https://**/*',api)
+            second.route('**/dist/app.js',lambda route:route.fulfill(path=bundle))
+            other=second.new_page()
+            other.goto(page.url)
+            other.click('#account')
+            other.fill('[name=email]','test@example.invalid')
+            other.fill('[name=password]','test-only-password')
+            other.locator('#auth button').first.click()
+            other.wait_for_selector('#extra')
+            assert other.evaluate("extraTotal(s.extraDays[today()])===1")
+            other.locator('#extra .primary').click()
+            other.evaluate('sync()')
+            other.wait_for_function('!busy && !s.extraDays[today()].pending')
+            page.evaluate('sync()')
+            page.wait_for_function('!busy && extraTotal(s.extraDays[today()])===2')
+            assert page.evaluate('!aggregate().shared && aggregate().inside===2')
+            second.close()
+            assert page.evaluate("rebuild([], [{local_day:today(),plan_id:s.items[0].id,target:33}])[today()][s.items[0].id].goal===33")
             admin=True
             page.evaluate('sync()')
             page.evaluate("go('admin')")
@@ -101,13 +135,17 @@ with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(S
             download.value.save_as(file)
             assert load_workbook(file).active['B1'].value==5
             assert page.pdf(format='A4').startswith(b'%PDF')
-            page.evaluate("editor('themes')")
+            page.evaluate("editor('extra_library')")
+            assert page.locator('#editor input[name=goal]').count()==1
+            page.evaluate("closeModal();editor('themes')")
             page.fill('#editor input[name=name]', 'رمضان')
             page.locator('#editor input[name=name]').blur()
             page.set_input_files('#upload','icons/192.png')
+            page.select_option("select[name=crown]", "مخروطي")
+            page.select_option("select[name=bloom]", "مزدوجة")
             page.click('#preview')
             page.wait_for_selector('#sample svg path')
-            assert page.evaluate("theme.background.startsWith('data:image/png') && theme.green==='#214b4c'")
+            assert page.evaluate("theme.background.startsWith('data:image/png') && theme.green==='#214b4c' && theme.crown==='مخروطي' && theme.bloom==='مزدوجة'")
             page.evaluate("closeModal();switchUser(null)")
             assert page.evaluate("aggregate().manual===0 && !canManage")
             assert not errors,errors

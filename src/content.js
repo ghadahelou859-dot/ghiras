@@ -142,7 +142,10 @@ const palette = {
 };
 const fonts = ["Tahoma", "Arial", "serif", "system-ui"];
 function applyTheme(config = {}) {
-  theme = {};
+  theme = {
+    crown: config.crown === "مخروطي" ? "مخروطي" : "مستدير",
+    bloom: config.bloom === "مزدوجة" ? "مزدوجة" : "بسيطة",
+  };
   for (const [key, base] of Object.entries(palette)) {
     theme[key] = /^#[a-f0-9]{6}$/i.test(config[key]) ? config[key] : base;
     document.documentElement.style.setProperty("--" + key, theme[key]);
@@ -168,12 +171,14 @@ function applyTheme(config = {}) {
 async function refreshContent() {
   const state = s;
   try {
-    const [libRows, camps, styles] = await Promise.all(
-      ["library", "campaigns", "themes"].map((t) => {
+    const [libRows, camps, styles, extras] = await Promise.all(
+      ["library", "campaigns", "themes", "extra_library"].map((t) => {
         let query = db
           .from("ghiras_" + t)
           .select()
           .eq("published", true);
+        if (t === "extra_library")
+          return data(query.order("id")).catch(() => null);
         if (t === "themes") {
           const stamp = new Date().toISOString();
           query = query
@@ -198,6 +203,7 @@ async function refreshContent() {
         (a, b) =>
           b.priority - a.priority || b.updated_at.localeCompare(a.updated_at),
       )[0];
+    if (extras && !account) s.extraLibrary = extras;
     s.currentTheme = activeTheme?.configuration || {};
     applyTheme(s.currentTheme);
     s.publicItems = [
@@ -230,6 +236,7 @@ async function refreshContent() {
   }
 }
 const fields = {
+  extra_library: { arabic_text: "نص الذكر", goal: "العدد المقترح" },
   library: {
     arabic_text: "نص الذكر",
     meaning: "المعنى",
@@ -257,6 +264,7 @@ const fields = {
   },
 };
 const sections = {
+  extra_library: "غِراس إضافية",
   library: "المكتبة",
   campaigns: "المبادرات",
   themes: "المظاهر",
@@ -353,6 +361,8 @@ function editor(t, i) {
             .join("") +
           [
             ["font", "الخط", fonts],
+            ["crown", "شكل الشجرة", ["مستدير", "مخروطي"]],
+            ["bloom", "بتلات الوردة", ["بسيطة", "مزدوجة"]],
             ["icon", "الرمز", ["🌿", "🌙", "🌴", "🌷"]],
           ]
             .map(
@@ -373,7 +383,7 @@ function editor(t, i) {
   async function configuration() {
     const values = Object.fromEntries(new FormData(f)),
       result = { ...cfg };
-    for (const k of [...Object.keys(palette), "font", "icon"])
+    for (const k of [...Object.keys(palette), "font", "icon", "crown", "bloom"])
       result[k] = values[k];
     if (values.remove) delete result.background;
     const file = $("upload").files[0];
@@ -384,8 +394,9 @@ function editor(t, i) {
       )
         throw Error();
       const bitmap = await createImageBitmap(file);
-      if (bitmap.width * bitmap.height > 8000000) throw Error();
+      const pixels = bitmap.width * bitmap.height;
       bitmap.close();
+      if (pixels > 8000000) throw Error();
       result.background = await new Promise((resolve, reject) => {
         const r = new FileReader();
         r.onload = () => resolve(r.result);
@@ -419,6 +430,7 @@ function editor(t, i) {
     $("preview").onclick = async () => {
       try {
         const c = await configuration();
+        if (f !== $("editor") || !canManage || !$("modal").open) return;
         applyTheme(c);
         $("sample").innerHTML = "<h3>غِراس</h3><svg></svg>";
         Ghiras.drawGarden(
@@ -454,6 +466,7 @@ function editor(t, i) {
       if (t !== "costs") payload.published = v.has("published");
       if (t === "themes") {
         payload.configuration = await configuration();
+        if (f !== $("editor") || !canManage || !$("modal").open) return;
         payload.updated_at = new Date().toISOString();
       }
       const table = db.from("ghiras_" + t);

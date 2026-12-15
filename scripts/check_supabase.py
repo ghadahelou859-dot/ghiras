@@ -24,6 +24,7 @@ def check(key, opener):
         ("Themes", "/rest/v1/ghiras_themes?select=id&limit=0"),
         ("Campaigns", "/rest/v1/ghiras_campaigns?select=id&limit=0"),
         ("Migration", "/rest/v1/ghiras_library?select=virtue&limit=0"),
+        ("Extra library", "/rest/v1/ghiras_extra_library?select=id,goal&limit=0"),
         ("Totals", "/rest/v1/rpc/ghiras_totals"),
     ]
     failed = False

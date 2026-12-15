@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 
 def check(browser, url, width):
-    context = browser.new_context(viewport=dict(width=width, height=800))
+    context = browser.new_context(timezone_id="Asia/Riyadh",viewport=dict(width=width, height=800))
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -73,6 +73,37 @@ def check(browser, url, width):
     payload = calendar.value.path().read_bytes()
     assert b"T184500\r\n" in payload and b"RRULE:FREQ=DAILY" in payload
     assert "تعديل تجريبي".encode() not in payload
+    # Complete one goal at local midnight, retain only the history on rollover.
+    page.clock.install(time="2026-12-18T20:59:50Z")
+    page.clock.pause_at("2026-12-18T20:59:55Z")
+    page.evaluate("""() => {
+      s=fresh();s.items=s.items.slice(0,1);s.items[0].plan.base=1;
+      go('adhkar');midnight()
+    }""")
+    assert not page.locator('#extra').count()
+    page.evaluate("tap('sub',1)")
+    page.locator('#extra .primary').click()
+    page.locator('#extra .primary').click()
+    page.locator('#extraUndo').click()
+    assert page.evaluate("aggregate().inside===2 && daily(today()).done && !aggregate().shared")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    for period in ('day','month','year'):
+        assert page.evaluate("p=>{period=p;return aggregate(inPeriod).inside}",period)==2
+    page.clock.fast_forward(6000)
+    assert not page.locator('#extra').count()
+    assert page.evaluate("today()==='2026-12-19' && aggregate().inside===2 && streak(today(),true)===1")
+    page.evaluate("""() => {
+      for(let i=0;i<4;i++){
+        s.offset=i;tap('sub',1)
+      }
+      go('history')
+    }""")
+    assert page.evaluate("""() => {
+      const entries=Object.values(s.extraDays)
+      return entries.length===5 && new Set(entries.slice(0,4).map(x=>x.item)).size===4 &&
+        entries[4].cycle===2 && entries[4].item===entries[0].item && streak(today(),true)===5
+    }""")
+    assert page.locator('#view time').count()==5
     assert not errors, errors
     context.close()
     print("Passed", width)

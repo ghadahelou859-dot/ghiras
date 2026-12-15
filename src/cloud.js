@@ -59,7 +59,7 @@ function accountDialog() {
    )
    .join("")}
  ${s.manualConflict ? '<p>تغيّر الرصيد اليدوي على جهاز آخر. استرجع رصيد الخادم ثم أعد التصحيح. سيُلغى فقط طلب الخصم المتعارض.</p><button onclick="reconcileManual()">مراجعة التصحيح</button>' : ""}
- <p>أحداث بانتظار الإرسال ${s.queue.length}</p>
+ <p>أحداث بانتظار الإرسال ${s.queue.length} · أيام إضافية بانتظار المزامنة ${Object.values(s.extraDays || {}).filter((x) => x.pending).length}</p>
  <button onclick="closeModal();sync()">مزامنة الآن</button>
  <button onclick="db.auth.signOut({scope:'local'})">خروج</button><button onclick="closeModal()">إغلاق</button>`);
   modal(`<form id="auth"><h2>حساب غِراس</h2><p>ستبقى حديقة الضيف مستقلة على الجهاز.</p>
@@ -131,7 +131,7 @@ function planRow(x, user) {
     arabic_text: x.text,
     plant: { tree: "olive", sprout: "rose", water: "flower" }[x.type] || x.type,
     start_count: x.fixed || p.start,
-    current_target: target(x),
+    current_target: plannedTarget(x),
     step_days: p.interval,
     step_count: p.step,
     final_target: x.fixed || p.max,
@@ -167,6 +167,22 @@ function fromRow(r) {
     },
   };
 }
+async function dailyTargets(owner) {
+  const result = [];
+  for (;;) {
+    const part = await data(
+      db
+        .from("ghiras_daily_targets")
+        .select("plan_id,local_day,target")
+        .eq("user_id", owner)
+        .order("local_day")
+        .order("plan_id")
+        .range(result.length, result.length + 499),
+    );
+    result.push(...part);
+    if (part.length < 500) return result;
+  }
+}
 async function rows(table, owner) {
   const out = [];
   for (;;) {
@@ -182,7 +198,7 @@ async function rows(table, owner) {
     if (part.length < 500) return out;
   }
 }
-function rebuild(events) {
+function rebuild(events, targets = []) {
   const records = {},
     cancelled = new Set(events.map((e) => e.reversal_of).filter(Boolean));
   events.sort((a, b) => a.received_at.localeCompare(b.received_at));
@@ -208,6 +224,17 @@ function rebuild(events) {
     if (e.count_delta === 1)
       r.stack.push([e.community_eligible, e.campaign_id, e.id]);
   }
+  for (const t of targets) {
+    const d = (records[t.local_day] ??= {});
+    const r = (d[t.plan_id] ??= {
+      inside: 0,
+      manual: 0,
+      shared: 0,
+      campaigns: {},
+      stack: [],
+    });
+    r.goal = t.target;
+  }
   return records;
 }
 async function sync() {
@@ -222,6 +249,23 @@ async function sync() {
   busy = true;
   try {
     if (!navigator.onLine) throw Error();
+    // Do not create preferences/plans against the pre-migration schema.
+    const admin = await data(db.rpc("ghiras_is_admin"));
+    if (!current()) return;
+    if (typeof admin !== "boolean") throw Error("Invalid readiness response");
+    if (canManage && !admin) {
+      adminRows = {};
+      reportRows = [];
+      canManage = false;
+      if (page === "admin") {
+        closeModal();
+        $("modal").replaceChildren();
+        go("home");
+      }
+    }
+    // Keep offline queues intact when only the first migration is installed.
+    await data(db.from("ghiras_extra_library").select("id,goal").limit(0));
+    if (!current()) return;
     const changes = { ...s.preferencesDirty };
     if (Object.keys(changes).length) {
       // Only write the toggles actually edited here, never a stale consent from another device.
@@ -308,11 +352,23 @@ async function sync() {
       state.queue.splice(0, batch.length);
       save();
     }
-    const [plans, events, admin, totals] = await Promise.all([
+    s.extraDevice ??= crypto.randomUUID();
+    save();
+    const updates = Object.values(s.extraDays || {})
+      .filter((x) => x.pending)
+      .map(({ day, item, qty, revision }) => ({ day, item, qty, revision }));
+    const [plans, events, targets, totals, extras] = await Promise.all([
       rows("plans", owner),
       rows("events", owner),
-      data(db.rpc("ghiras_is_admin")),
+      dailyTargets(owner),
       data(db.rpc("ghiras_totals")),
+      data(
+        db.rpc("ghiras_extra_sync", {
+          device: s.extraDevice,
+          local_today: today(),
+          updates,
+        }),
+      ),
     ]);
     if (
       !current() ||
@@ -321,24 +377,33 @@ async function sync() {
       s.items.some((x) => x.dirty)
     )
       return;
-    if (canManage && !admin) {
-      adminRows = {};
-      reportRows = [];
-      if (page === "admin") {
-        closeModal();
-        page = "home";
-      }
-    }
     canManage = admin;
     s.items = plans.map(fromRow);
-    s.records = rebuild(events);
+    s.records = rebuild(events, targets);
+    s.extraDays ??= {};
+    for (const x of extras) {
+      const currentDay = s.extraDays[x.day];
+      if (currentDay?.revision > x.revision) {
+        currentDay.others = x.others;
+        rerun = true;
+      } else s.extraDays[x.day] = x;
+    }
     s.totals = totals;
-    statusText("تمت المزامنة");
+    statusText(rerun ? "بانتظار المزامنة" : "تمت المزامنة");
     save();
-    if (!$("modal").open && !focusId && !["admin", "settings"].includes(page))
+    if (
+      !$("modal").open &&
+      (!focusId || s.extraDays[today()]) &&
+      !["admin", "settings"].includes(page)
+    )
       render();
-  } catch {
-    if (current()) statusText("محفوظ محليًا • تعذرت المزامنة");
+  } catch (error) {
+    if (current())
+      statusText(
+        ["PGRST202", "PGRST205", "42P01"].includes(error.code)
+          ? "المزامنة بانتظار تحديث قاعدة البيانات"
+          : "محفوظ محليًا • تعذرت المزامنة",
+      );
   } finally {
     busy = false;
     if (rerun) {

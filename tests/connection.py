@@ -37,7 +37,7 @@ with redirect_stdout(log):
     assert check("", server) == 2
     assert check("sb_secret_test_only", server) == 2
     assert server.calls == 0
-    assert check(key, server) == 0 and server.calls == 6
+    assert check(key, server) == 0 and server.calls == 7
     assert check(key, Fake(401)) == 1
 assert key not in log.getvalue()
 print("Read-only requests, project restriction, key validation and safe output passed")

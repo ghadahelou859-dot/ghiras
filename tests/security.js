@@ -231,6 +231,98 @@ await assert.rejects(
   exec("select ghiras_report()"),
   /insufficient_privilege|permission denied/,
 );
+await exec("reset role");
+const extraSql = readFileSync(
+  "supabase/migrations/202612160002_extra.sql",
+  "utf8",
+);
+await exec(extraSql.replace(/commit;\s*$/, "rollback;"));
+assert.equal(
+  await value("select to_regclass('public.ghiras_extra_days')"),
+  null,
+);
+await exec(extraSql);
+const postcheck = readFileSync("supabase/check-after.sql", "utf8");
+assert.deepEqual((await db.query(postcheck)).rows, []);
+await exec(
+  "begin; grant update(qty) on ghiras_extra_counts to authenticated; alter policy own_days on ghiras_extra_days using(true)",
+);
+assert.equal((await db.query(postcheck)).rows.length, 2);
+await exec("rollback");
+await exec(`insert into ghiras_admin_members(user_id) values ('${admin}')`);
+const phone = randomUUID(),
+  tablet = randomUUID();
+const extra = (device = phone, updates = [], offset = 0) =>
+  value(
+    `select ghiras_extra_sync('${device}',current_date+(${offset}),'${JSON.stringify(updates)}')`,
+  );
+await exec("set role anon");
+await assert.rejects(extra(), /permission denied/);
+await login(legacy);
+assert.deepEqual(await extra(), []);
+await assert.rejects(
+  exec("insert into ghiras_extra_library(arabic_text,goal) values('ذكر',1)"),
+  /row-level/,
+);
+await assert.rejects(
+  exec("insert into ghiras_extra_days default values"),
+  /permission denied/,
+);
+await assert.rejects(
+  exec("insert into ghiras_extra_counts default values"),
+  /permission denied/,
+);
+const [assigned] = await extra(phone, [], -1);
+const change = (qty, revision) => ({ ...assigned, qty, revision });
+const mine = async (qty, rev) => (await extra(phone, [change(qty, rev)]))[0];
+assert.equal((await mine(3, 3)).qty, 3);
+assert.equal((await mine(3, 3)).qty, 3);
+assert.equal((await mine(2, 4)).qty, 2);
+assert.equal((await mine(3, 3)).qty, 2);
+assert.equal((await extra(tablet, [change(5, 5)]))[0].others, 2);
+assert.equal((await extra())[0].others, 5);
+await assert.rejects(
+  extra(phone, [{ ...assigned, item: randomUUID() }]),
+  /unknown assignment/,
+);
+await login(b);
+assert.equal(await count("extra_days"), 0);
+assert.equal(await count("extra_counts"), 0);
+await assert.rejects(extra(phone, [assigned]), /unknown assignment/);
+await login(admin);
+assert.equal(await count("extra_days"), 0);
+assert.equal(await count("extra_counts"), 0);
+await exec(
+  `update ghiras_extra_library set arabic_text='جديد',goal=7 where id='${assigned.item}'`,
+);
+await login(legacy);
+assert.equal((await extra())[0].text, assigned.text);
+assert.equal((await extra())[0].goal, assigned.goal);
+for (const offset of [0, 1]) {
+  await exec(
+    `select ghiras_submit(jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'plan','${legacyPlan}','source','manual','day',current_date+${offset},'delta',15)))`,
+  );
+  if (offset === 1) {
+    await login(admin);
+    await exec(
+      "update ghiras_extra_library set published=false where id not in (select id from ghiras_extra_library order by id limit 2)",
+    );
+    await login(legacy);
+  }
+  const days = await extra(phone, [], offset);
+  assert.equal(new Set(days.map((x) => x.item)).size, 2);
+  assert.equal(Math.max(...days.map((x) => x.cycle)), 1 + offset);
+  assert.equal((await extra(tablet, [], offset)).length, offset + 2);
+}
+await login(admin);
+await exec(
+  "insert into ghiras_extra_library(arabic_text,goal) values('مسودة',8)",
+);
+await exec("set role anon");
+assert.equal(await count("extra_library"), 2);
+console.log(
+  "Extra assignments, two devices, retries, snapshots and RLS passed",
+);
 await db.close();
 console.log(
   "RLS, consent, retries, reversal, administration and theme schedule passed",

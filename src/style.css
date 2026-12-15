@@ -674,3 +674,11 @@ small,
     padding: 9px 13px;
   }
 }
+#extra,
+#view .manage,
+#view time + b {
+  overflow-wrap: anywhere;
+}
+#extra .actions {
+  flex-wrap: wrap;
+}
