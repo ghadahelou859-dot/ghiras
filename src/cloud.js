@@ -38,6 +38,7 @@ function switchUser(id) {
     });
   }
   applyTheme(s.currentTheme);
+  configureReminder();
   $("account").textContent = id ? "حسابي" : "الدخول";
   statusText(id ? "بانتظار المزامنة" : "ضيف • على الجهاز");
   go("home");
@@ -398,6 +399,8 @@ function startCloud() {
   if (!db) return;
   db.auth.onAuthStateChange((event, session) =>
     setTimeout(() => {
+      if (event === "INITIAL_SESSION" && !session && !account)
+        configureReminder();
       switchUser(session?.user.id || null);
       refreshContent();
     }, 0),

@@ -729,6 +729,8 @@ function history() {
   }</div><div class="card"><h2>بطاقة حديقتي للمشاركة</h2><p class="muted">الأعداد مخفية افتراضيًا.</p><label><input type="checkbox" ${shareNumbers ? "checked" : ""} onchange="shareNumbers=this.checked"> إظهار الأعداد في البطاقة</label><button class="primary" onclick="shareCard()">إنشاء بطاقة PNG</button> <button onclick="exportCSV()">تصدير سجل CSV</button></div>`;
 }
 function shareCard() {
+  const owner = s;
+  const count = shareNumbers ? aggregate().inside + aggregate().manual : null;
   const holder = document.createElement("div");
   const slot = document.createElement("span");
   holder.append(slot);
@@ -764,16 +766,11 @@ function shareCard() {
     ctx.fillText("قليل دائم، بقلب حاضر", 540, 260);
     ctx.font = "42px Tahoma, Arial";
     ctx.fillText("حديقتي تنمو مع الذكر", 540, 950);
-    if (shareNumbers)
-      ctx.fillText(
-        `${fmt(aggregate().inside + aggregate().manual)} ذكر مسجل`,
-        540,
-        1050,
-      );
+    if (count !== null) ctx.fillText(`${fmt(count)} ذكر مسجل`, 540, 1050);
     ctx.font = "25px Tahoma, Arial";
     ctx.fillText("غِراس • نموذج تجريبي", 540, 1320);
     cv.toBlob((b) => {
-      if (b) download(b, "ghiras-card.png");
+      if (b && s === owner) download(b, "ghiras-card.png");
     }, "image/png");
     URL.revokeObjectURL(url);
   };
@@ -789,6 +786,10 @@ function admin() {
     : "<p>يتطلب صلاحية الإدارة</p>";
 }
 function download(blob, name) {
+  if (Ghiras.nativeShare)
+    return Ghiras.nativeShare(blob, name).catch(() =>
+      toast("لم تتم مشاركة الملف"),
+    );
   let a = document.createElement("a"),
     u = URL.createObjectURL(blob);
   a.href = u;
@@ -865,7 +866,7 @@ function settings() {
     )
     .join(
       "",
-    )}</select></label><label>التذكير اليومي<input type="time" value="${s.reminder}" onchange="s.reminder=this.value;save()"></label></div><label><input type="checkbox" ${s.remind ? "checked" : ""} onchange="enableReminder(this.checked)"> تذكير يومي عند تشغيل التطبيق • الإشعارات اختيارية</label><label><input type="checkbox" ${s.vibrate ? "checked" : ""} onchange="s.vibrate=this.checked;save()"> اهتزاز اختياري عند تحقيق الهدف</label></div><div class="card"><h2>اختبار مرور الأيام</h2><p class="muted">جرّب العطش والتدرج. المحاكاة تغيّر تاريخ التسجيل محليًا.</p><div class="row wrap"><button onclick="advance(1)">+ يوم</button><button onclick="advance(7)">+ أسبوع</button><button onclick="advance(-s.offset)">التاريخ الحقيقي</button></div><p class="muted">اليوم في المحاكاة: ${today()}</p></div><div class="card"><h2>الخصوصية والمشاركة</h2><label><input type="checkbox" ${s.share ? "checked" : ""} onchange="changeConsent('share',this.checked)"> مشاركة ضغطات العداد الجديدة</label>${account ? `<label><input type="checkbox" ${s.analytics ? "checked" : ""} onchange="changeConsent('analytics',this.checked)"> أوافق على إحصائيات مجمعة للأهداف والسبحة والأعداد اليدوية منفصلة. لا تدخل الأعداد اليدوية الحديقة الجماعية.</label>` : '<button onclick="clearShared()">حذف مساهماتي التجريبية</button>'}</div><div class="card"><h2>أرسل ملاحظة</h2><textarea id="feedback" maxlength="500" placeholder="اقتراحك للنموذج"></textarea><button onclick="feedback()">${account ? "إرسال الملاحظة" : "حفظ الملاحظة على الجهاز"}</button></div><div class="card"><h2>بيانات التجربة</h2><p class="muted">حذف بيانات التجربة لا يؤثر على النسخة القديمة. جميع البيانات في هذا المتصفح.</p><button class="danger" onclick="reset()">إعادة ضبط النموذج</button></div>`;
+    )}</select></label><label>التذكير اليومي<input type="time" value="${s.reminder}" onchange="changeReminderTime(this.value)"></label></div><label><input type="checkbox" ${s.remind ? "checked" : ""} onchange="enableReminder(this.checked)"> ${Ghiras.nativeReminder ? "تذكير يومي من الجهاز حتى بعد إغلاق التطبيق" : "تذكير أثناء فتح التطبيق"}</label>${Ghiras.nativeReminder ? "" : '<button onclick="exportReminder()">تنزيل تذكير للتقويم</button><p class="muted">استورد الملف في تقويمك للتذكير بعد إغلاق المتصفح. عدّل التذكير المستورد أو ألغِه من التقويم.</p>'}<label><input type="checkbox" ${s.vibrate ? "checked" : ""} onchange="s.vibrate=this.checked;save()"> اهتزاز اختياري عند تحقيق الهدف</label></div><div class="card"><h2>اختبار مرور الأيام</h2><p class="muted">جرّب العطش والتدرج. المحاكاة تغيّر تاريخ التسجيل محليًا.</p><div class="row wrap"><button onclick="advance(1)">+ يوم</button><button onclick="advance(7)">+ أسبوع</button><button onclick="advance(-s.offset)">التاريخ الحقيقي</button></div><p class="muted">اليوم في المحاكاة: ${today()}</p></div><div class="card"><h2>الخصوصية والمشاركة</h2><label><input type="checkbox" ${s.share ? "checked" : ""} onchange="changeConsent('share',this.checked)"> مشاركة ضغطات العداد الجديدة</label>${account ? `<label><input type="checkbox" ${s.analytics ? "checked" : ""} onchange="changeConsent('analytics',this.checked)"> أوافق على إحصائيات مجمعة للأهداف والسبحة والأعداد اليدوية منفصلة. لا تدخل الأعداد اليدوية الحديقة الجماعية.</label>` : '<button onclick="clearShared()">حذف مساهماتي التجريبية</button>'}</div><div class="card"><h2>أرسل ملاحظة</h2><textarea id="feedback" maxlength="500" placeholder="اقتراحك للنموذج"></textarea><button onclick="feedback()">${account ? "إرسال الملاحظة" : "حفظ الملاحظة على الجهاز"}</button></div><div class="card"><h2>بيانات التجربة</h2><p class="muted">حذف بيانات التجربة لا يؤثر على النسخة القديمة. جميع البيانات في هذا المتصفح.</p><button class="danger" onclick="reset()">إعادة ضبط النموذج</button></div>`;
 }
 function advance(n) {
   s.offset = Math.max(0, s.offset + n);
@@ -904,14 +905,20 @@ function reset() {
   if (confirm("حذف جميع بيانات النسخة التجريبية؟")) {
     if (account) return;
     s = fresh();
+    configureReminder();
     go("home");
   }
 }
 applyTheme(s.currentTheme);
 render();
 startCloud();
+if (!db) configureReminder();
 
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
+if (
+  !Ghiras.nativeReminder &&
+  "serviceWorker" in navigator &&
+  location.protocol !== "file:"
+) {
   navigator.serviceWorker
     .register("./sw.js")
     .catch(() =>

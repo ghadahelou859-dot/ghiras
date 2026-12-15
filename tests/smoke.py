@@ -66,6 +66,13 @@ def check(browser, url, width):
     page.once("dialog", lambda dialog: dialog.accept())
     page.evaluate("archive(s.items.at(-1).id)")
     assert page.evaluate("active().length===7 && s.items.length===8")
+    page.evaluate("go('settings')")
+    page.fill('input[type=time]', '18:45')
+    with page.expect_download() as calendar:
+        page.get_by_text("تنزيل تذكير للتقويم").click()
+    payload = calendar.value.path().read_bytes()
+    assert b"T184500\r\n" in payload and b"RRULE:FREQ=DAILY" in payload
+    assert "تعديل تجريبي".encode() not in payload
     assert not errors, errors
     context.close()
     print("Passed", width)

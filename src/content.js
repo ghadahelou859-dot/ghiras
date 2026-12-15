@@ -52,9 +52,52 @@ function explain(x) {
     .map((t) => '<p class="muted">' + esc(t) + "</p>")
     .join("");
 }
+function exportReminder() {
+  if (!s.reminder) return toast("حدّد وقتًا أولًا");
+  download(
+    new Blob([Ghiras.calendar(s.reminder)], {
+      type: "text/calendar;charset=utf-8",
+    }),
+    "ghiras.ics",
+  );
+}
+let reminderRevision = 0;
+async function configureReminder(interactive = false) {
+  if (!Ghiras.nativeReminder) return;
+  const revision = ++reminderRevision;
+  const state = s;
+  try {
+    const ok = await Ghiras.nativeReminder(
+      state.remind,
+      state.reminder,
+      interactive,
+    );
+    if (state !== s || revision !== reminderRevision) return;
+    if (!ok) {
+      s.remind = false;
+      save();
+      if (page === "settings") render();
+      toast("لم يُفعّل التذكير. تحقّق من إذن الإشعارات في الجهاز.");
+    } else if (interactive)
+      toast(s.remind ? "تمت جدولة التذكير اليومي" : "أُلغي التذكير");
+  } catch {
+    if (state === s && revision === reminderRevision)
+      toast("تعذّر تحديث التذكير. تحقّق من إعدادات إشعارات الجهاز.");
+  }
+}
+function changeReminderTime(time) {
+  if (!time) {
+    render();
+    return;
+  }
+  s.reminder = time;
+  save();
+  if (s.remind) configureReminder(true);
+}
 async function enableReminder(on) {
   s.remind = on;
   save();
+  if (Ghiras.nativeReminder) return configureReminder(true);
   if (on && "Notification" in window && Notification.permission === "default") {
     try {
       await Notification.requestPermission();
@@ -63,6 +106,7 @@ async function enableReminder(on) {
   if (on) toast("يعمل التذكير أثناء فتح التطبيق");
 }
 function remind() {
+  if (Ghiras.nativeReminder) return;
   const now = new Date();
   if (
     !s.remind ||

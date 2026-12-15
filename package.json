@@ -4,9 +4,17 @@
   "type": "module",
   "scripts": {
     "build": "node build.js",
-    "test": "node tests/security.js"
+    "test": "node tests/security.js && node tests/reminders.js",
+    "mobile": "npm run build && cap sync"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/ios": "^8.7.1",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3",
     "@electric-sql/pglite": "^0.6.3",
     "@supabase/supabase-js": "^2.120.1",
     "esbuild": "^0.28.2",
