@@ -15,7 +15,7 @@ select table_name,grantee,privilege_type from information_schema.table_privilege
 where table_schema='public' and table_name ~ '^ghiras_' and grantee in ('anon','authenticated','PUBLIC')
 order by 1,2,3;
 select conrelid::regclass,conname,pg_get_constraintdef(oid) from pg_catalog.pg_constraint
-where connamespace='public'::regnamespace and conname ~ '^ghiras_' order by 2;
+where connamespace='public'::regnamespace and conname ~ '^ghiras_' and contype in ('p','u','c','f','x') order by 2;
 select proname,prosecdef,proconfig,proacl from pg_catalog.pg_proc
 where pronamespace='public'::regnamespace and proname ~ '^ghiras_' order by 1;
 select current_user,has_schema_privilege('public','CREATE') as can_create,

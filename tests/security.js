@@ -19,16 +19,68 @@ const migration = readFileSync(
 const audit = await exec(readFileSync("supabase/preflight.sql", "utf8"));
 assert.equal(audit[1].rows.length, 9);
 assert.equal(audit[2].rows.length, 12);
+assert.equal(audit[4].rows.length, 41);
 await exec("alter table ghiras_events disable row level security");
 await assert.rejects(exec(migration), /disabled RLS/);
 await exec(
   "rollback; alter table ghiras_events enable row level security; grant update(count_delta) on ghiras_events to authenticated",
 );
-await assert.rejects(exec(migration), /Unexpected client privileges/);
+await assert.rejects(exec(migration), /Baseline security mismatch/);
 await exec(
   "rollback; revoke update(count_delta) on ghiras_events from authenticated",
 );
+const compareBaseline = readFileSync("supabase/check-baseline.sql", "utf8");
+assert.ok(migration.includes(compareBaseline.trim().slice(0, -1)));
+assert.deepEqual((await db.query(compareBaseline)).rows, []);
+await exec("alter policy own_events_select on ghiras_events using (true)");
+assert.equal(
+  (await db.query(compareBaseline)).rows[0].object_name,
+  "own_events_select",
+);
+await assert.rejects(exec(migration), /Baseline security mismatch/);
+await exec(
+  "rollback; alter policy own_events_select on ghiras_events using ((select auth.uid())=user_id)",
+);
+
+await exec(
+  "alter table ghiras_events drop constraint ghiras_events_check, add constraint ghiras_events_check check (true)",
+);
+assert.equal(
+  (await db.query(compareBaseline)).rows[0].object_name,
+  "ghiras_events_check",
+);
+await assert.rejects(exec(migration), /Baseline security mismatch/);
+await exec(
+  "rollback; alter table ghiras_events drop constraint ghiras_events_check, add constraint ghiras_events_check check (not community_eligible or source='counter')",
+);
+await exec(
+  "create function test_trigger() returns trigger language plpgsql as $$ begin return new; end $$; create trigger test_hook before insert on ghiras_events for each row execute function test_trigger()",
+);
+await assert.rejects(exec(migration), /Baseline security mismatch/);
+await exec("rollback; drop trigger test_hook on ghiras_events");
+
+// Rehearse both rollback and commit with a private history predating the migration.
+const legacy = randomUUID(),
+  legacyPlan = randomUUID();
+await exec(`insert into auth.users values ('${legacy}');
+ insert into ghiras_plans(id,user_id,arabic_text,start_count,current_target,step_days,step_count,final_target,mode,start_date)
+ values ('${legacyPlan}','${legacy}','سابق',5,5,2,2,15,'adaptive',current_date-10);
+ insert into ghiras_events(id,user_id,plan_id,local_day,source,count_delta)
+ values (gen_random_uuid(),'${legacy}','${legacyPlan}',current_date-1,'manual',23);
+ insert into ghiras_daily_targets values ('${legacy}','${legacyPlan}',current_date-1,5)`);
+const history = () =>
+  value(`select jsonb_build_array(
+ (select to_jsonb(p)-array['step_anchor','revision','archived_on','visual_type'] from ghiras_plans p where id='${legacyPlan}'),
+ (select to_jsonb(e)-array['reversal_of','campaign_id'] from ghiras_events e where plan_id='${legacyPlan}'),
+ (select to_jsonb(t) from ghiras_daily_targets t where plan_id='${legacyPlan}'))`);
+const original = await history();
+assert.match(migration, /commit;\s*$/);
+await exec(migration.replace(/commit;\s*$/, "rollback;"));
+assert.deepEqual(await history(), original);
+assert.equal(await value("select to_regclass('public.ghiras_feedback')"), null);
 await exec(migration);
+assert.deepEqual(await history(), original);
+
 assert.equal(
   await value(
     "select count(*)::int from pg_class where relnamespace='public'::regnamespace and relname ~ '^ghiras_' and relkind='r' and relrowsecurity",
