@@ -6,7 +6,9 @@
     "build": "node build.js",
     "test": "node tests/security.js && node tests/reminders.js && python3 tests/connection.py",
     "mobile": "npm run build && cap sync",
-    "supabase:check": "python3 scripts/check_supabase.py"
+    "supabase:check": "python3 scripts/check_supabase.py",
+    "backup:verify": "node scripts/backup.js",
+    "test:backup": "node tests/backup.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.1",
