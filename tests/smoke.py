@@ -1,6 +1,7 @@
 """Run from the repository root with Python Playwright and system Chromium."""
 import shutil
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
 from threading import Thread
 from playwright.sync_api import sync_playwright
 
@@ -36,12 +37,41 @@ def check(browser, url, width):
     for key, expected in [('day',23), ('month',23), ('year',23), ('all',63)]:
         page.locator(f'''[onclick="period='{key}';render()"]''').click()
         assert page.evaluate("aggregate(inPeriod).manual") == expected
+    page.evaluate("go('home')")
+    assert page.locator(".garden svg path").count() > 20
+    page.evaluate("go('adhkar')")
+    page.locator('[onclick^="startSession"]').first.click()
+    page.get_by_text('إخفاء العدد', exact=True).click()
+    assert not page.locator('.tap .count').is_visible()
+    page.evaluate("go('history')")
+    with page.expect_download() as card:
+        page.evaluate("shareCard()")
+    assert card.value.suggested_filename == "ghiras-card.png"
+    assert page.evaluate("""() => {
+      const x=s.items[0]
+      x.plan.interval=1
+      const level=plants()[0].level
+      advance(2)
+      return plants()[0].dry && plants()[0].level===level && target(x)===15
+    }""")
+    page.evaluate("tap('sub',1)")
+    assert page.evaluate("!plants()[0].dry")
+    page.evaluate("editItem()")
+    page.fill('#edit input[name=text]', 'ذكر تجريبي')
+    page.click('#edit .primary')
+    page.evaluate("editItem(s.items.at(-1).id)")
+    page.fill('#edit input[name=text]', 'تعديل تجريبي')
+    page.click('#edit .primary')
+    assert page.evaluate("active().at(-1).text==='تعديل تجريبي'")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.evaluate("archive(s.items.at(-1).id)")
+    assert page.evaluate("active().length===7 && s.items.length===8")
     assert not errors, errors
     context.close()
     print("Passed", width)
 
 
-with ThreadingHTTPServer(("127.0.0.1", 0), SimpleHTTPRequestHandler) as server:
+with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory="www")) as server:
     Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as runner:
         browser = runner.chromium.launch(executable_path=shutil.which("chromium"))

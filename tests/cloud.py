@@ -1,0 +1,119 @@
+"""Exercise Supabase JS with intercepted requests. Never contact a hosted project."""
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from threading import Thread
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import time
+import uuid
+import subprocess
+from openpyxl import load_workbook
+from playwright.sync_api import sync_playwright
+
+owner = str(uuid.uuid4())
+plans, events, prefs = [], {}, []
+admin = False
+requests = []
+
+
+def api(route):
+    req = route.request
+    name = req.url.split('?')[0].split('/')[-1]
+    requests.append(name)
+    body = req.post_data_json if req.post_data else {}
+    if name == 'token':
+        result = dict(access_token="test-only", token_type="bearer", refresh_token="dummy",
+                      expires_in=3600, expires_at=int(time.time())+3600, user=dict(id=owner))
+    elif name == 'ghiras_plans':
+        if body:
+            plans.append(body)
+        result = plans
+    elif name == 'ghiras_submit':
+        for e in body['batch']:
+            events[e['id']] = dict(id=e['id'], plan_id=e['plan'], source=e['source'],
+                count_delta=e['delta'], community_eligible=e['share'], reversal_of=e['undo'],
+                local_day=e['day'], received_at=str(len(events)))
+        result = None
+    elif name == 'ghiras_events':
+        result = list(events.values())
+    elif name == 'ghiras_preferences':
+        if body:
+            prefs[:] = [body]
+        result = prefs
+    elif name == 'ghiras_is_admin':
+        result = admin
+    elif name == 'ghiras_totals':
+        result = {'total': 1}
+    elif name == 'ghiras_report':
+        result = {'users': 5, 'manual': 9, 'counter': 1}
+    else:
+        result = []
+    route.fulfill(status=200, content_type='application/json', body=json.dumps(result))
+
+
+with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(SimpleHTTPRequestHandler, directory="www")) as server:
+    Thread(target=server.serve_forever, daemon=True).start()
+    bundle = Path(tmp)/'app.js'
+    subprocess.run(['node_modules/.bin/esbuild','src/vendor.js','--bundle',
+                    '--define:GHIRAS_KEY="sb_publishable_mock"',f'--outfile={bundle}'],check=True)
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path='/usr/bin/chromium')
+        c=browser.new_context(service_workers='block',viewport=dict(width=390,height=844))
+        c.route('https://**/*',api)
+        c.route('**/dist/app.js',lambda route:route.fulfill(path=bundle))
+        page=c.new_page()
+        page.set_default_timeout(5500)
+        errors=[]
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        page.goto(f'http://127.0.0.1:{server.server_port}/')
+        page.click('#account')
+        page.fill('[name=email]','test@example.invalid')
+        page.fill('[name=password]','test-only-password')
+        page.locator('#auth button').first.click()
+        try:
+            page.wait_for_function("account && !busy && $('sync').textContent==='تمت المزامنة'")
+            assert not page.locator('#nav').get_by_text('الإدارة').count()
+            page.evaluate("go('adhkar');editItem()")
+            page.fill('#edit input[name=text]','الحمد لله')
+            page.click('#edit .primary')
+            page.evaluate("changeConsent('share',true)")
+            page.wait_for_function("s.items[0]?.revision===1 && !busy")
+            c.set_offline(True)
+            page.evaluate("tap(s.items[0].id,1);manualForm(s.items[0].id)")
+            page.click('#manual .primary')
+            assert page.evaluate('s.queue.length')==2
+            c.set_offline(False)
+            page.evaluate('sync()')
+            page.wait_for_function("!busy && !s.queue.length")
+            assert page.evaluate('aggregate()')==dict(inside=1,manual=10,shared=1,days=1)
+            assert len(events)==2
+            page.evaluate("tap(s.items[0].id,-1);sync()")
+            page.wait_for_function('!busy && !s.queue.length')
+            assert page.evaluate('aggregate().shared')==0
+            admin=True
+            page.evaluate('sync()')
+            page.evaluate("go('admin')")
+            page.wait_for_selector('.actions')
+            with page.expect_download() as download:
+                page.get_by_text('Excel').click()
+            file=Path(tmp)/'report.xlsx'
+            download.value.save_as(file)
+            assert load_workbook(file).active['B1'].value==5
+            assert page.pdf(format='A4').startswith(b'%PDF')
+            page.evaluate("editor('themes')")
+            page.fill('#editor input[name=name]', 'رمضان')
+            page.locator('#editor input[name=name]').blur()
+            page.set_input_files('#upload','icons/192.png')
+            page.click('#preview')
+            page.wait_for_selector('#sample svg path')
+            assert page.evaluate("theme.background.startsWith('data:image/png') && theme.green==='#214b4c'")
+            page.evaluate("closeModal();switchUser(null)")
+            assert page.evaluate("aggregate().manual===0 && !canManage")
+            assert not errors,errors
+            print('Mock auth, offline queue, consent, reversal, Excel, preview and logout passed')
+        except Exception:
+            print(requests,errors,page.locator('body').inner_text()[:300])
+            raise
+        browser.close()
+    server.shutdown()

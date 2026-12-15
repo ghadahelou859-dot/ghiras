@@ -1,0 +1,143 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+const db = new PGlite();
+const [a, b, admin, p] = Array.from({ length: 4 }, () => randomUUID());
+const exec = (sql) => db.exec(sql);
+const value = async (sql) => Object.values((await db.query(sql)).rows[0])[0];
+await exec(`create schema auth; create table auth.users(id uuid primary key);
+create role anon; create role authenticated; create role service_role bypassrls;
+create function auth.uid() returns uuid language sql as $$select current_setting('request.uid',true)::uuid$$;
+grant usage on schema auth to authenticated;
+insert into auth.users values ('${a}'),('${b}'),('${admin}');`);
+for (const file of [
+  "docs/ghiras-schema-reference.sql",
+  "supabase/migrations/202612160001_ghiras.sql",
+])
+  await exec(readFileSync(file, "utf8"));
+await exec(
+  `insert into ghiras_admin_members values ('${admin}'); set role anon`,
+);
+await assert.rejects(exec("select ghiras_submit('[]')"), /permission denied/);
+const login = (id) => exec(`set role authenticated; set request.uid='${id}'`);
+await login(a);
+await exec(`insert into ghiras_preferences(user_id) values ('${a}');
+insert into ghiras_plans(id,user_id,arabic_text,start_count,current_target,step_days,step_count,final_target,mode,start_date)
+values ('${p}','${a}','ذكر',1,1,1,1,10,'adaptive',current_date)`);
+const event = (props = {}) => ({
+  id: randomUUID(),
+  day: "today",
+  plan: p,
+  source: "counter",
+  delta: 1,
+  share: true,
+  analytics: true,
+  ...props,
+});
+const send = (...rows) =>
+  exec(`select ghiras_submit('${JSON.stringify(rows)}')`);
+const total = () => value("select (ghiras_totals()->>'total')::int");
+const count = (table) => value("select count(*)::int from ghiras_" + table);
+await send(event());
+assert.equal(await total(), 0);
+await exec(
+  "update ghiras_preferences set community_opt_in=true,analytics_opt_in=true",
+);
+const tap = event();
+await send(tap, tap, event({ source: "manual", delta: 15 }));
+assert.equal(await total(), 1);
+assert.equal(await count("events"), 3);
+await assert.rejects(send(event({ delta: 50 })), /invalid counter/);
+await assert.rejects(
+  send(event({ source: "manual", delta: -16 })),
+  /invalid correction/,
+);
+await assert.rejects(
+  exec("insert into ghiras_events default values"),
+  /permission denied/,
+);
+await assert.rejects(
+  exec("insert into ghiras_daily_targets default values"),
+  /permission denied/,
+);
+await assert.rejects(
+  exec("select ghiras_report()"),
+  /insufficient_privilege|permission denied/,
+);
+await assert.rejects(
+  exec("insert into ghiras_library(arabic_text) values ('x')"),
+  /row-level/,
+);
+await assert.rejects(
+  exec(`insert into ghiras_admin_members values ('${a}')`),
+  /permission denied/,
+);
+await exec("insert into ghiras_feedback(body) values ('ملاحظة')");
+assert.equal(await count("feedback"), 0);
+await login(b);
+for (const table of ["preferences", "plans", "events", "daily_targets"])
+  assert.equal(await count(table), 0);
+await assert.rejects(send(event()), /invalid plan/);
+await login(a);
+await exec("update ghiras_preferences set community_opt_in=false");
+await send(
+  event({ delta: -1, undo: tap.id }),
+  event({ delta: -1, undo: tap.id }),
+);
+assert.equal(await total(), 0);
+await login(admin);
+assert.equal(await count("feedback"), 1);
+assert.equal(await count("events"), 0);
+const report = await value("select ghiras_report()");
+assert.equal(report.manual, 15);
+assert.equal(report.counter, 0);
+await exec(
+  "insert into ghiras_themes(name,published,starts_at) values ('future',true,now()+interval '1 day'),('live',true,now())",
+);
+await login(b);
+assert.equal(await count("themes"), 1);
+await login(admin);
+const c = randomUUID();
+await exec(`insert into ghiras_campaigns(id,title,starts_at,ends_at,goal,published)
+ values ('${c}','غراس',now()-interval '1 day',now()+interval '1 day',50,true)`);
+await login(a);
+await exec(
+  "update ghiras_preferences set community_opt_in=true,analytics_opt_in=false",
+);
+await send(
+  event({ campaign: c }),
+  event({ source: "manual", delta: 2, campaign: c }),
+);
+assert.equal(await total(), 1);
+assert.equal((await value("select ghiras_totals()")).campaigns[c], 1);
+await send(event({ day: "tomorrow", target: 999 }));
+assert.equal(
+  await value(
+    "select target from ghiras_daily_targets where local_day=current_date+1",
+  ),
+  2,
+);
+await login(admin);
+assert.equal((await value("select ghiras_report()")).participants, 0);
+await login(b);
+await assert.rejects(
+  exec(
+    "insert into ghiras_costs(label,usd,incurred) values ('test',0,current_date)",
+  ),
+  /row-level/,
+);
+await assert.rejects(
+  exec("insert into ghiras_themes(name) values ('test')"),
+  /row-level/,
+);
+await assert.rejects(
+  exec(
+    "insert into ghiras_campaigns(title,starts_at,ends_at,goal) values ('test',now(),now()+interval '1 day',5)",
+  ),
+  /row-level/,
+);
+await db.close();
+console.log(
+  "RLS, consent, retries, reversal, administration and theme schedule passed",
+);
