@@ -1,5 +1,28 @@
 -- Apply once to lzezjvshyaulfvsvyvcn after reviewing the catalog diff.
 begin;
+set local lock_timeout = '5s';
+-- Refuse a missing or unprotected baseline, even if the review was done earlier.
+do $guard$
+declare t text; r regclass; client text;
+begin
+ foreach t in array array['admin_members','campaigns','community_snapshot','daily_targets',
+                           'events','library','plans','preferences','themes'] loop
+  r:=to_regclass('public.ghiras_'||t);
+  if not exists(select from pg_class where oid=r and relkind='r' and relrowsecurity) then
+   raise exception 'Missing table or disabled RLS: ghiras_%', t;
+  end if;
+  foreach client in array array['anon','authenticated'] loop
+   if exists(select from pg_roles where rolname=client and (rolsuper or rolbypassrls))
+      or has_table_privilege(client,r,'DELETE,TRUNCATE,TRIGGER,REFERENCES')
+      or ((client='anon' or t not in ('plans','preferences'))
+          and has_any_column_privilege(client,r,'INSERT,UPDATE'))
+      or ((t='admin_members' or (client='anon' and t in ('events','daily_targets','plans','preferences')))
+          and has_any_column_privilege(client,r,'SELECT')) then
+    raise exception 'Unexpected client privileges: % on ghiras_%',client,t;
+   end if;
+  end loop;
+ end loop;
+end $guard$;
 alter table public.ghiras_events
  add column reversal_of uuid unique references public.ghiras_events(id) on delete cascade,
  add column campaign_id uuid references public.ghiras_campaigns(id);
@@ -46,13 +69,18 @@ declare
  undo uuid; campaign uuid; share boolean; analytics boolean; prefs public.ghiras_preferences;
  p public.ghiras_plans; prior public.ghiras_events; current_total bigint; goal integer; days_done integer; anchor_day date;
 begin
- if u is null or jsonb_array_length(batch)>250 then raise exception 'invalid batch'; end if;
+ if u is null or jsonb_typeof(batch) is distinct from 'array' or jsonb_array_length(batch) not between 1 and 250 then raise exception 'invalid batch'; end if;
  perform pg_advisory_xact_lock(hashtextextended(u::text,0));
  select * into prefs from public.ghiras_preferences where user_id=u for share;
  for j in select value from jsonb_array_elements(batch) loop
   eid:=(j->>'id')::uuid; pid:=(j->>'plan')::uuid; d:=(j->>'day')::date;
   src:=j->>'source'; n:=(j->>'delta')::int; undo:=(j->>'undo')::uuid;
-  if exists(select from public.ghiras_events where id=eid and user_id=u) then continue; end if;
+  select * into prior from public.ghiras_events where id=eid and user_id=u;
+  if found then
+   if (prior.plan_id,prior.local_day,prior.source,prior.count_delta,prior.reversal_of)
+      is distinct from (pid,d,src,n,undo) then raise exception 'event identity conflict'; end if;
+   continue;
+  end if;
   select * into p from public.ghiras_plans where id=pid and user_id=u for share;
   if not found or d<p.start_date or d>current_date+1 then raise exception 'invalid plan or day'; end if;
   share:=coalesce(prefs.community_opt_in and (j->>'share')::boolean,false) and src='counter';
@@ -62,7 +90,7 @@ begin
    if n=1 and undo is null then
     if share then
      select id into campaign from public.ghiras_campaigns where id=(j->>'campaign')::uuid
-      and published and d between starts_at::date and ends_at::date;
+      and published and starts_at<=now() and d between starts_at::date and ends_at::date;
     end if;
    elsif n=-1 and undo is not null then
     select * into prior from public.ghiras_events where id=undo and user_id=u and plan_id=pid
@@ -106,7 +134,7 @@ grant execute on function public.ghiras_submit(jsonb) to authenticated;
 
 create function public.ghiras_totals() returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('total',coalesce(sum(n),0),'campaigns',
- coalesce(jsonb_object_agg(campaign_id,n) filter(where campaign_id is not null),'{}'))
+ coalesce(jsonb_object_agg(campaign_id,n) filter(where campaign_id in (select id from public.ghiras_campaigns where published)),'{}'))
  from (select campaign_id,sum(count_delta) n from public.ghiras_events
  where community_eligible and source='counter' group by campaign_id) t
 $$;

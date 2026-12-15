@@ -11,11 +11,30 @@ create role anon; create role authenticated; create role service_role bypassrls;
 create function auth.uid() returns uuid language sql as $$select current_setting('request.uid',true)::uuid$$;
 grant usage on schema auth to authenticated;
 insert into auth.users values ('${a}'),('${b}'),('${admin}');`);
-for (const file of [
-  "docs/ghiras-schema-reference.sql",
+await exec(readFileSync("docs/ghiras-schema-reference.sql", "utf8"));
+const migration = readFileSync(
   "supabase/migrations/202612160001_ghiras.sql",
-])
-  await exec(readFileSync(file, "utf8"));
+  "utf8",
+);
+const audit = await exec(readFileSync("supabase/preflight.sql", "utf8"));
+assert.equal(audit[1].rows.length, 9);
+assert.equal(audit[2].rows.length, 12);
+await exec("alter table ghiras_events disable row level security");
+await assert.rejects(exec(migration), /disabled RLS/);
+await exec(
+  "rollback; alter table ghiras_events enable row level security; grant update(count_delta) on ghiras_events to authenticated",
+);
+await assert.rejects(exec(migration), /Unexpected client privileges/);
+await exec(
+  "rollback; revoke update(count_delta) on ghiras_events from authenticated",
+);
+await exec(migration);
+assert.equal(
+  await value(
+    "select count(*)::int from pg_class where relnamespace='public'::regnamespace and relname ~ '^ghiras_' and relkind='r' and relrowsecurity",
+  ),
+  11,
+);
 await exec(
   `insert into ghiras_admin_members values ('${admin}'); set role anon`,
 );
@@ -46,6 +65,12 @@ await exec(
 );
 const tap = event();
 await send(tap, tap, event({ source: "manual", delta: 15 }));
+await assert.rejects(
+  send({ ...tap, source: "manual" }),
+  /event identity conflict/,
+);
+await assert.rejects(send(), /invalid batch/);
+await assert.rejects(send(event(), event({ delta: 2 })), /invalid counter/);
 assert.equal(await total(), 1);
 assert.equal(await count("events"), 3);
 await assert.rejects(send(event({ delta: 50 })), /invalid counter/);
@@ -136,6 +161,23 @@ await assert.rejects(
     "insert into ghiras_campaigns(title,starts_at,ends_at,goal) values ('test',now(),now()+interval '1 day',5)",
   ),
   /row-level/,
+);
+await login(admin);
+await exec(`update ghiras_campaigns set published=false where id='${c}'`);
+await exec("set role anon");
+assert.deepEqual((await value("select ghiras_totals()")).campaigns, {});
+assert.equal(await total(), 2);
+await assert.rejects(exec("select ghiras_report()"), /permission denied/);
+await assert.rejects(exec("select ghiras_is_admin()"), /permission denied/);
+await exec(
+  `reset role; delete from ghiras_admin_members where user_id='${admin}'`,
+);
+await login(admin);
+assert.equal(await value("select ghiras_is_admin()"), false);
+assert.equal(await count("feedback"), 0);
+await assert.rejects(
+  exec("select ghiras_report()"),
+  /insufficient_privilege|permission denied/,
 );
 await db.close();
 console.log(
