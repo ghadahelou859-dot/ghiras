@@ -19,11 +19,18 @@ assert.equal(result.counts.ghiras_library, 2);
 assert.equal(result.counts.ghiras_campaigns, 1);
 assert.equal(result.counts.ghiras_themes, 1);
 assert.equal(result.counts.ghiras_community_snapshot, 1);
+const checkHash = async () =>
+  (await db.query(readFileSync("supabase/check-snapshot.sql", "utf8"))).rows[0]
+    .data_sha256;
+assert.equal(await checkHash(), result.dataHash);
+await db.exec("update ghiras_themes set name='تغيير بلا إضافة'");
+assert.notEqual(await checkHash(), result.dataHash);
 await assert.rejects(verify(token.slice(0, -10)), /SHA-256/);
 await db.exec("alter policy published_library on ghiras_library using(true)");
 await assert.rejects(verify(await dump()), /Catalog mismatch: policies/);
 await db.exec("insert into auth.users values(gen_random_uuid())");
 assert.equal(await dump(), "STOP_PRIVATE_DATA_REQUIRES_FULL_BACKUP");
+assert.equal(await checkHash(), "STOP_PRIVATE_DATA");
 await db.close();
 console.log(
   "Empty and populated restore, private draft, bigint, corruption, policy drift and account guard passed",

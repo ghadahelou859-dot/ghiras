@@ -91,11 +91,7 @@ commit;
     const roundTrip = decode((await db.query(exporter)).rows[0].ghiras_backup);
     const actual = catalog(snapshot.catalog);
     for (const [name, expected] of Object.entries(catalog(roundTrip.catalog))) {
-      assert.deepEqual(
-        actual[name],
-        expected,
-        "Catalog mismatch: " + name,
-      );
+      assert.deepEqual(actual[name], expected, "Catalog mismatch: " + name);
     }
     const counts = {};
     const keys = await db.query("select jsonb_object_keys($1::jsonb) as k", [
@@ -119,6 +115,10 @@ commit;
       (await db.query(file("supabase/check-baseline.sql"))).rows.length,
       0,
     );
+    const {
+      rows: [fingerprint],
+    } = await db.query(file("supabase/check-snapshot.sql"));
+    assert.match(fingerprint.data_sha256, /^[a-f0-9]{64}$/);
     await db.exec("set role anon");
     await assert.rejects(
       db.query("select id from public.ghiras_events"),
@@ -132,7 +132,12 @@ commit;
       ).rows[0].n,
       0,
     );
-    return { script, counts, captured: snapshot.captured };
+    return {
+      script,
+      counts,
+      captured: snapshot.captured,
+      dataHash: fingerprint.data_sha256,
+    };
   } finally {
     await db.close();
   }
@@ -145,7 +150,7 @@ if (
   try {
     const input = resolve(process.argv[2]);
     const csv = readFileSync(input, "utf8");
-    const { script, counts, captured } = await verify(csv);
+    const { script, counts, captured, dataHash } = await verify(csv);
     const dir = mkdtempSync(join(resolve(input, ".."), "ghiras-recovery-"));
     const files = {
       "snapshot.ghiras-backup": csv,
@@ -157,6 +162,7 @@ if (
       .join("");
     for (const [name, body] of Object.entries(files))
       writeFileSync(join(dir, name), body, { mode: 0o600, flag: "wx" });
+    console.log("data_sha256", dataHash);
     console.log("Isolated restore and comparison passed:", dir, counts);
   } catch (err) {
     console.error(
