@@ -831,3 +831,20 @@ small,
  .orchard-care-panel{padding:.65rem}
  .orchard-scene-label{font-size:.72rem}
 }
+
+/* Annual orchard catalogue: mobile-first, no 3D assets until entering an orchard. */
+.orchard-catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:.8rem;margin-top:1rem}
+.orchard-type-card{border:1px solid #d7e2dc;border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.orchard-type-card>img{aspect-ratio:1.9;object-fit:cover;width:100%}
+.orchard-type-card>div{padding:.85rem;flex:1;display:flex;flex-direction:column;align-items:flex-start}
+.orchard-type-card h3{margin:0;font-size:1.05rem;color:#426b80}
+.orchard-type-card p{font-size:.86rem;margin:.45rem 0;color:#53675f;flex:1}
+.orchard-type-card.locked{background:#f6f3eb}
+.linked-orchard{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:.55rem}
+.linked-orchard small{display:block;font-size:.78rem;line-height:1.5}
+.plant-record{margin-top:.55rem;font-size:.87rem}
+.plant-record summary{cursor:pointer;color:#426b80;font-weight:bold;padding:.4rem 0}
+.plant-record dl{display:grid;grid-template-columns:auto 1fr;gap:.3rem .7rem;margin:.3rem 0}
+.plant-record dl dt{color:#596b63}.plant-record dl dd{margin:0;overflow-wrap:anywhere}
+.orchard-record-panel{margin:.8rem 0;padding:.9rem;background:#f6f3eb;border-radius:12px}
+.orchard-care-panel{max-height:90%;overflow:auto}

@@ -1,6 +1,7 @@
 // Enhanced garden is an opt-in extension; legacy gardens and dhikr records
 // remain unchanged. State belongs to the current guest/account local record.
-const Life = Ghiras.life, Rewards=Ghiras.rewards;
+const Life = Ghiras.life, Rewards=Ghiras.rewards, Annual=Ghiras.annual;
+const annualRules=()=>Annual.annualPolicy(s.annualPolicy);
 const rewardPolicy=()=>Rewards.validOrDefault(s.rewardPolicy);
 let careView = {
   angle: 0,
@@ -16,7 +17,7 @@ let gardenAlbum = "month",
   albumKey = "",
   gardenSelected = "",
   gardenEffect = "";
-const careActivity = () => Life.dailyActivity(s.records, s.extraDays);
+const careActivity = () => Life.dailyActivity(s.records, s.extraDays, (id,d)=>{const item=s.items.find(x=>x.id===id);return item?target(item,d):null;});
 const careState = () => s.gardenCare;
 function resetCareView() {
   careView = {
@@ -42,7 +43,7 @@ function updateGardenLife(confirmed = false) {
   if (date < g.started) return;
   const before = JSON.stringify(g.memories[date] || null),
     rev = g.revision;
-  Life.reconcile(g, activity, date, daily(date).done,rewardPolicy());
+  Life.reconcile(g, activity, date, daily(date).done,rewardPolicy(),annualRules());
   Life.capture(g, activity, date, { season: season(), night: night() });
   // If a cloud ledger has just been pulled, reconcile only against that
   // verified state. A stale local record can never finalize loss on its own.
@@ -77,15 +78,13 @@ const healthNames = {
 function carePage() {
   const g = careState();
   if (!g)
-    return `${orchardEntry()}<section class="card garden-intro"><div class="eyebrow">حديقة غِراس الجديدة</div><h2>ازرعي حديقة تشبهك</h2><p>اختاري أول بذرة، واعتني بها مع وردك اليومي. تبقى حديقتك السابقة وسجل أذكارك محفوظين كما هما.</p><button class="primary" onclick="startCare()">ابدئي حديقتك التفاعلية</button><button onclick="go('home')">حديقتي السابقة</button></section><section class="card"><h2>بذور البداية المجانية</h2><div class="seed-grid">${Rewards.regularSpecies.map(id=>[id,Life.species[id]])
-      .map(([id, k]) => `<button type="button" onclick="chooseStarterSeed('${id}')"><span>${k.icon}</span><b>${k.name}</b></button>`)
-      .join("")}</div></section>`;
+    return `${orchardCatalog()}<section class="card"><h2>غرساتك تبدأ بذكر تختارينه</h2><p>اختاري نوع النبات واربطيه بأحد أذكارك. حديقتك الرمزية وسجل أذكارك السابق يظلان محفوظين.</p><button class="primary" onclick="openOrchardPlant('','')">اختيار الغرسة الأولى</button><button onclick="go('home')">رجوع</button></section>`;
   const activity = careActivity(),
     plants = Life.scenePlants(g, activity, today()),
     count = plants.length,
     lost = g.plants.filter((p) => p.lostOn).length;
   const warnings = plants
-    .filter((p) => p.inactive >= Rewards.rulesFor(p).warnings[0])
+    .filter((p) => p.inactive >= (p.annual?Annual.annualPolicy(p.annual.rules).warnings:Rewards.rulesFor(p).warnings)[0])
     .sort((a, b) => b.inactive - a.inactive);
   const currentVacation = g.vacations.find(
     (v) => v.start <= today() && v.end >= today(),
@@ -97,13 +96,12 @@ function carePage() {
   else gardenSelected = "";
   const maxPlot = Math.max(1, Math.ceil(count / 6));
   careView.index = Math.max(0, Math.min(careView.index, maxPlot - 1));
-  return `${orchardEntry()}<section class="card care-head"><div class="row"><div><div class="eyebrow">حديقة غِراس التفاعلية</div><h2>حديقةٌ تنمو معك</h2></div><button class="ghost" onclick="go('home')">الحديقة السابقة</button></div><p class="muted">رمز للاستمرارية لا مقياس للأجر. لا تُحذف أذكارك أو إنجازاتك إذا ذبلت الغرسة.</p><div class="stats">${stat(count, "غرسات حية")}${stat(seedTotal, "بذور في المخزن")}${stat(g.plots * 6 - count, "مساحات شاغرة")}</div><div class="row wrap"><button class="primary" onclick="go('adhkar')">اذكري الله</button><button onclick="openSeeds()">ازرعي بذرة</button><button onclick="go('memories')">حديقة الذكريات</button></div><p class="muted small-text">${account ? "الحديقة التفاعلية قيد التجربة؛ " + (s.gardenConflict ? "يوجد تعارض محفوظ بين جهازين." : s.gardenRemoteReady ? (s.gardenDirty ? "بانتظار مزامنة الحديقة." : "مرتبطة بحسابك.") : "الحفظ على هذا الجهاز حتى اكتمال مزامنة الحديقة.") : "وضع الضيف • محفوظة على هذا الجهاز."}</p>${s.gardenConflict ? '<button onclick="openGardenConflict()">مراجعة نسخة الجهازين</button>' : ""}</section>
-  ${warnings.length ? `<section class="card care-warning" role="status"><b>🌿 غرسات تحتاج رعايتك</b><p>${warnings.length} غرسات لم تُسقَ وتحتاج إلى متابعة. أقرب فقدان بعد ${Math.max(0, Rewards.rulesFor(warnings[0]).decay[3] - warnings[0].inactive)} أيام دون عناية أو وضع إجازة.</p><button onclick="showCareAlerts()">عرض التنبيهات</button></section>` : ""}
-  <section class="card care-garden"><div id="careScene" class="care-scene">${gardenArt(plants.slice(careView.index * 6, careView.index * 6 + 6))}<div class="care-overlay" id="careEffect" aria-hidden="true"></div></div><div class="care-controls"><div class="row wrap"><button class="primary" onclick="careMove('walk')">${careView.walk ? "نظرة من الأعلى" : "ادخلي الحديقة"}</button><button onclick="careMove('turn',-25)" aria-label="انظري يسارًا">↶</button><button onclick="careMove('turn',25)" aria-label="انظري يمينًا">↷</button>${careView.walk ? `<button onclick="careMove('step',.65)">تقدّمي</button><button onclick="careMove('step',-.65)">ارجعي</button>` : `<button onclick="careMove('zoom',.15)">+</button><button onclick="careMove('zoom',-.15)">−</button>`}<button onclick="careMove('reset')">إعادة العرض</button></div><div class="row"><button onclick="careMove('plot',-1)" ${careView.index === 0 ? "disabled" : ""}>السابق</button><small>المساحة ${careView.index + 1} / ${maxPlot}</small><button onclick="careMove('plot',1)" ${careView.index >= maxPlot - 1 ? "disabled" : ""}>التالي</button></div></div></section>
-  <section class="card"><div class="row"><h2>غرساتي</h2><span class="pill">${currentVacation ? "إجازة حتى " + esc(currentVacation.end) : "العناية اليومية"}</span></div>
-  ${count ? `<div class="care-plants">${plants.map((p) => `<button class="plant-choice ${gardenSelected === p.id ? "selected" : ""}" onclick="selectCare('${esc(p.id)}')"><span class="kind">${Life.species[p.species].icon}</span><b>${Life.species[p.species].name}</b><small>${Life.stages[p.level]} · ${healthNames[p.status]}</small><span class="mini-health"><i style="width:${Math.max(0, p.health)}%"></i></span></button>`).join("")}</div>` : "<p>اختاري من مخزن البذور لتبدئي حديقة العناية.</p>"}
-  ${selected?.species==="olive" ? `<div class="care-detail"><h3>زيتون</h3><p>العناية بهذه الغرسة أصبحت داخل بستان الزيتون.</p><button class="primary" onclick="openOwnedOlive('${esc(selected.id)}')">دخول البستان والعناية</button></div>` : selected ? `<div class="care-detail"><h3>${Life.species[selected.species].icon} ${Life.species[selected.species].name}</h3><div class="row"><span>${Life.stages[selected.level]}</span><b>الصحة ${Math.round(selected.health)}%</b></div>${bar(selected.health)}<p class="muted">النمو يتزايد مع الذكر. الري يتاح بعد ذكر اليوم، والتسميد والحصاد بعد إتمام ورد اليوم.</p><div class="care-actions"><button onclick="doCare('water')" ${activity[today()] && selected.watered !== today() ? "" : "disabled"}>💧 ري</button><button onclick="doCare('fertilize')" ${daily(today()).done && selected.fertilized !== today() ? "" : "disabled"}>🌱 تسميد</button><button onclick="doCare('harvest')" ${daily(today()).done && selected.level === 4 && (!selected.harvested || day(today()) - day(selected.harvested) >= Rewards.rulesFor(selected).harvestInterval) ? "" : "disabled"}>🧺 حصاد</button><button onclick="doCare('rescue')" ${activity[today()] && Life.plantHealth(g, selected, activity, shift(today(), -1)).inactive >= Rewards.rulesFor(selected).decay[1] && selected.rescued !== today() ? "" : "disabled"}>🤍 إنقاذ</button></div></div>` : ""}</section>
-  <section class="card"><h2>تخصيص الحديقة</h2><div class="row wrap"><button onclick="openSeeds()">مخزن البذور</button><button onclick="go('treasures')">كنوز غِراسي</button><button onclick="openVacation()">وضع الإجازة</button><button onclick="expandCare()" ${g.plots >= 8 || seedTotal < rewardPolicy().expansionCost ? "disabled" : ""}>توسعة (${fmt(rewardPolicy().expansionCost)} بذور)</button></div><p class="muted">كل توسعة تفتح ست مساحات جديدة. جميع البذور مجانية.</p><div class="decor-options">${[
+  return `${orchardCatalog()}<section class="card care-head"><div class="row"><div><div class="eyebrow">حديقة غِراس التفاعلية</div><h2>حديقةٌ تنمو معك</h2></div><button class="ghost" onclick="go('home')">الحديقة السابقة</button></div><p class="muted">رمز للاستمرارية لا مقياس للأجر. لا تُحذف أذكارك أو إنجازاتك إذا ذبلت الغرسة.</p><div class="stats">${stat(count, "غرسات حية")}${stat(seedTotal, "بذور في المخزن")}${stat(g.plots * 6 - count, "مساحات شاغرة")}</div><div class="row wrap"><button class="primary" onclick="go('adhkar')">اذكري الله</button><button onclick="openSeeds()">ازرعي بذرة</button><button onclick="go('memories')">حديقة الذكريات</button></div><p class="muted small-text">${account ? "الحديقة التفاعلية قيد التجربة؛ " + (s.gardenConflict ? "يوجد تعارض محفوظ بين جهازين." : s.gardenRemoteReady ? (s.gardenDirty ? "بانتظار مزامنة الحديقة." : "مرتبطة بحسابك.") : "الحفظ على هذا الجهاز حتى اكتمال مزامنة الحديقة.") : "وضع الضيف • محفوظة على هذا الجهاز."}</p>${s.gardenConflict ? '<button onclick="openGardenConflict()">مراجعة نسخة الجهازين</button>' : ""}</section>
+  ${warnings.length ? `<section class="card care-warning" role="status"><b>🌿 غرسات تحتاج رعايتك</b><p>${warnings.length} غرسات لم تُسقَ وتحتاج إلى متابعة. تفقّدي حالتها داخل البستان. الأشجار المعمّرة المحمية لا تُفقد بسبب الانقطاع.</p><button onclick="showCareAlerts()">عرض التنبيهات</button></section>` : ""}
+  <details class="card"><summary>السجل السابق للغرسات ومعلوماتها</summary>
+  ${count? `<div class="care-plants">${plants.map(p=>`<button class="plant-choice" onclick="openOwnedOlive('${esc(p.id)}')"><b>${Life.species[p.species].name}</b><small>${p.label||Life.stages[p.level]} · ${healthNames[p.status]}</small><span class="mini-health"><i style="width:${Math.max(0,p.health)}%"></i></span></button>`).join("")}</div>`:"<p>لا توجد غرسات بعد.</p>"}
+  ${lost?`<h3>غرسات محفوظة في سجل الحديقة</h3>${g.plants.filter(p=>p.lostOn).map(p=>`<p>${esc(Life.species[p.species]?.name||p.species)} · زرعت ${esc(p.planted)} · فقدت ${esc(p.lostOn)}</p>`).join("")}`:""}</details>
+  <section class="card"><h2>تخصيص الحديقة</h2><div class="row wrap"><button onclick="openSeeds()">مخزن البذور</button><button onclick="go('treasures')">كنوز غِراسي</button><button onclick="openVacation()">وضع الإجازة</button><button onclick="expandCare()" ${seedTotal < rewardPolicy().expansionCost ? "disabled" : ""}>توسعة (${fmt(rewardPolicy().expansionCost)} بذور)</button></div><p class="muted">كل توسعة تفتح ست مساحات جديدة. جميع البذور مجانية.</p><div class="decor-options">${[
     ["pond", "بركة"],
     ["bench", "مقعد"],
     ["wildlife", "طيور وفراشات"],
@@ -125,15 +123,15 @@ function openSeeds() {
     )
       .map(
         ([id, k]) =>
-          `<button onclick="chooseCareSeed('${id}')" ${g.seeds[id] && Life.activePlants(g).length < g.plots * 6 ? "" : "disabled"}><span>${k.icon}</span><b>${k.name}</b><small>${g.seeds[id]||0} بذور</small></button>`,
+          `<button onclick="chooseCareSeed('${id}')" ${g.seeds[id] || !Rewards.rareSpecies.includes(id) ? "" : "disabled"}><span>${k.icon}</span><b>${k.name}</b><small>${g.seeds[id]||0} بذور</small></button>`,
       )
       .join(
         "",
       )}</div><p class="muted">إهداء البذور متاح للحسابات المتصلة عبر رمز صديق، دون إظهار البريد أو أعداد الأذكار.</p><button onclick="openSeedGifts()">إهداء واستلام البذور</button><button onclick="closeModal()">إغلاق</button>`,
   );
 }
-function chooseStarterSeed(kind){if(kind==="olive")openOrchardPlant();else startCare(kind);}
-function chooseCareSeed(kind){if(kind==="olive")openOrchardPlant();else plantCare(kind);}
+function chooseStarterSeed(kind){openOrchardPlant("",kind);}
+function chooseCareSeed(kind){openOrchardPlant("",kind);}
 function plantCare(kind) {
   const g = careState();
   if (!g || !Life.plant(g, kind, careActivity(), today(), uid(),rewardPolicy()))
@@ -184,10 +182,10 @@ function showCareAlerts() {
   const g = careState(),
     activity = careActivity();
   const list = Life.scenePlants(g, activity, today()).filter(
-    (p) => p.inactive >= Rewards.rulesFor(p).warnings[0],
+    (p) => p.inactive >= (p.annual?Annual.annualPolicy(p.annual.rules).warnings:Rewards.rulesFor(p).warnings)[0],
   );
   modal(
-    `<h2>تنبيهات العناية</h2>${list.map((p) => `<p>${Life.species[p.species].icon} ${Life.species[p.species].name} · ${p.inactive} يومًا دون عناية · متبقٍ ${Rewards.rulesFor(p).decay[3] - p.inactive} أيام</p>`).join("")}<p>يمكنك العودة للذكر أو تفعيل الإجازة قبل انتهاء مدة الحماية. هذه تنبيهات داخل التطبيق؛ يمكنك تنزيل مواعيد متوقعة للتقويم، وتعديلها بعد العناية. ليست تنبيهات دفع تلقائية.</p><button onclick="downloadCareCalendar()">تنزيل تنبيهات التقويم</button><button onclick="closeModal()">حسنًا</button>`,
+    `<h2>تنبيهات العناية</h2>${list.map((p) => `<p>${Life.species[p.species].icon} ${Life.species[p.species].name} · ${p.inactive} يومًا دون عناية · متبقٍ ${p.completedOn&&Annual.annualPolicy(p.annual?.rules).protectMature?"محمية من الفقد":Math.max(0,(p.annual?Annual.annualPolicy(p.annual.rules).decay[3]:Rewards.rulesFor(p).decay[3])-p.inactive)+" أيام"}</p>`).join("")}<p>يمكنك العودة للذكر أو تفعيل الإجازة قبل انتهاء مدة الحماية. هذه تنبيهات داخل التطبيق؛ يمكنك تنزيل مواعيد متوقعة للتقويم، وتعديلها بعد العناية. ليست تنبيهات دفع تلقائية.</p><button onclick="downloadCareCalendar()">تنزيل تنبيهات التقويم</button><button onclick="closeModal()">حسنًا</button>`,
   );
 }
 function openVacation() {
@@ -326,7 +324,7 @@ function memoriesPage() {
   if (!g)
     return '<section class="card"><h2>حديقة الذكريات</h2><p>ابدئي حديقة العناية أولًا لتسجيل مراحل نموها.</p><button onclick="go(\'care\')">ابدئي الآن</button></section>';
   const { keys, pair } = memoryPair();
-  return `<section class="card"><div class="row"><h2>حديقة الذكريات</h2><button onclick="go('care')">حديقتي</button></div><p>تُحفظ صورة قابلة لإعادة الرسم تلقائيًا عند زيارة غِراس. لا نضيف صورًا لأيام لم تزوري فيها التطبيق.</p><div class="tabs"><button class="${gardenAlbum === "month" ? "active" : ""}" onclick="changeAlbum('month')">شهري</button><button class="${gardenAlbum === "year" ? "active" : ""}" onclick="changeAlbum('year')">سنوي</button></div><label>${gardenAlbum === "month" ? "الشهر" : "السنة"}<select onchange="albumKey=this.value;render()">${keys.map((k) => `<option ${k === albumKey ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label></section>${
+  return `<section class="card"><div class="row"><h2>حديقة الذكريات</h2><button onclick="go('care')">حديقتي</button></div><p>يُحفظ وصف الحديقة القابل لإعادة الرسم عند زيارة غِراس. تظهر صور بستان الزيتون الفعلية في ألبوم اللقطات المحلية عند زيارة البستان، دون اختلاق صور لأيام لم تزوري فيها التطبيق.</p><div class="tabs"><button class="${gardenAlbum === "month" ? "active" : ""}" onclick="changeAlbum('month')">شهري</button><button class="${gardenAlbum === "year" ? "active" : ""}" onclick="changeAlbum('year')">سنوي</button></div><label>${gardenAlbum === "month" ? "الشهر" : "السنة"}<select onchange="albumKey=this.value;render()">${keys.map((k) => `<option ${k === albumKey ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label></section>${
     pair
       ? `<section class="card"><h2>من أين بدأتِ وإلى أين وصلتِ</h2><div class="memory-grid">${[
           ["first", "البداية"],
@@ -340,7 +338,7 @@ function memoriesPage() {
             "",
           )}</div>${stats([(gardenAlbum === "month" ? pair.last.monthCount : pair.last.yearCount) ?? Math.max(0, pair.last.count - pair.first.count), "أذكار الفترة"], [Math.max(0, pair.last.planted - pair.first.planted), "غرسات جديدة"], [Math.max(0, pair.last.lost - pair.first.lost), "غرسات مفقودة"])}<p class="muted">الغرسات الجديدة والمفقودة تعكس الفرق بين اللقطتين. أعداد الذكر تخص الفترة حتى آخر لقطة.</p><label><input id="memoryShareNumbers" type="checkbox"> تضمين الأرقام عند المشاركة (اختياري)</label><button class="primary" onclick="exportMemory()">تنزيل / مشاركة المقارنة</button>${gardenAlbum==="year"?'<button onclick="exportYearVideo()">فيديو حصاد السنة</button>':""}</section>`
       : ""
-  }<section class="card"><h2>اليوميات الأخيرة</h2>${Object.keys(g.memories)
+  }<section class="card"><h2>لقطات بستاني الفعلية</h2><p class="muted">تُلتقط تلقائيًا عند زيارة بستان الزيتون في مراحل النمو، وتُحفظ الصور على هذا الجهاز فقط في هذه النسخة. الألبوم الوصفي محفوظ مع حسابك.</p><div id="orchardPhotoAlbum" role="status">جاري قراءة الصور…</div></section><section class="card"><h2>اليوميات الأخيرة</h2>${Object.keys(g.memories)
     .sort()
     .reverse()
     .slice(0, 14)
@@ -356,6 +354,7 @@ function changeAlbum(mode) {
   render();
 }
 function drawMemory() {
+  void renderOrchardPhotos();
   const p = memoryPair()?.pair;
   if (!p) return;
   for (const k of ["first", "last"]) {
@@ -457,7 +456,7 @@ function gardenRiskBanner() {
   const g = careState();
   if (!g) return "";
   const plants = Life.scenePlants(g, careActivity(), today());
-  const warnings = plants.filter((p) => p.inactive >= Rewards.rulesFor(p).warnings[0]);
+  const warnings = plants.filter((p) => p.inactive >= (p.annual?Annual.annualPolicy(p.annual.rules).warnings:Rewards.rulesFor(p).warnings)[0]);
   const recent = g.plants.some((p) => p.lostOn === today());
   return warnings.length || recent
     ? `<section class="card care-warning"><b>🌿 ${warnings.length ? "حديقتك تحتاج إلى رعاية" : "يمكنك زرع غرسة بديلة"}</b><p>${warnings.length ? "راجعي التنبيهات قبل انتهاء فترة الذبول." : "سجل الذكر والإنجازات محفوظ كما هو."}</p><button onclick="go('care')">فتح حديقة العناية</button></section>`
@@ -500,6 +499,7 @@ function receiveWish(){
 }
 async function refreshRewardPolicy(){
  if(!db)return;
+ void refreshAnnualPolicy();
  const state=s;
  try{const row=await data(db.from("ghiras_reward_policy").select("configuration,revision").eq("id",1).single());if(state===s&&Rewards.validatePolicy(row.configuration)){s.rewardPolicy=row.configuration;s.rewardPolicyRevision=row.revision;save();}}catch{}
 }
@@ -578,4 +578,30 @@ async function performGift(args,sending){
  if(s!==state||account!==owner)return;
  if(sending)delete s.giftDraft;save();closeModal();await sync();if(s===state){render();toast(sending?"تم إرسال البذرة":"تم استلام البذرة");}
  }catch(e){if(s===state){if(sending&&["invalid friend code","invalid species","no seed available","garden changed","garden required"].includes(e.message)){delete s.giftDraft;save();}toast("لم يُؤكّد النقل. تحققي من الرمز والمزامنة ثم أعيدي المحاولة.");schedule();}}finally{giftBusy=false;}
+}
+
+// The new, separately versioned annual configuration does not modify the
+// old reward policy or the rules pinned to previously planted cycles.
+async function refreshAnnualPolicy(){
+ const state=s;if(!db)return;
+ try{const row=await data(db.from("ghiras_annual_policy").select("configuration,revision").eq("id",1).single());if(state===s&&Annual.validateAnnual(row.configuration)){s.annualPolicy=row.configuration;s.annualPolicyRevision=row.revision;save();}}catch{}
+}
+async function openAnnualAdmin(){
+ if(!account||!canManage||!db)return;
+ const owner=account;
+ try{
+ const row=await data(db.from("ghiras_annual_policy").select("configuration,revision").eq("id",1).single());
+ if(account!==owner||!canManage)return;
+ const p=Annual.annualPolicy(row.configuration);
+ modal(`<form id="annualAdmin"><h2>النمو السنوي والبساتين</h2><p>تُطبق هذه القواعد على الدورات الجديدة فقط؛ لا تُختصر سنوات الغرسات الحالية.</p>
+ <label>أيام الإنجاز لاكتمال دورة<input name="duration" type="number" min="7" max="3650" required value="${p.duration}"></label>
+ ${[["stages","مراحل النمو الست (أيام الإنجاز)"],["decay","العطش، الذبول، الخطر، الفقد"],["warnings","أيام التنبيه"]].map(([key,label])=>`<fieldset><legend>${label}</legend><div class="admin-numbers">${p[key].map((v,i)=>`<label>${key==="stages"?Annual.stageNames[i+1]:i+1}<input name="${key}-${i}" type="number" min="1" max="3650" value="${v}" required></label>`).join("")}</div></fieldset>`).join("")}
+ <label>بذور مكافأة الدورة<input name="annualSeeds" min="0" max="100" type="number" required value="${p.annualSeeds}"></label><label>عدد الغرسات في مساحة البستان<input name="orchardSize" min="1" max="6" type="number" required value="${p.orchardSize}"></label><label><input name="protectMature" type="checkbox" ${p.protectMature?"checked":""}> حماية الغرسات المعمّرة من الفقد</label><p role="status"></p><button class="primary">حفظ</button><button type="button" onclick="closeModal()">إلغاء</button></form>`);
+ $("annualAdmin").onsubmit=async e=>{
+ e.preventDefault();if(account!==owner||!canManage)return;const f=e.target,status=f.querySelector("[role=status]"),b=f.querySelector("button");const next={version:1,duration:Number(f.duration.value),annualSeeds:Number(f.annualSeeds.value),orchardSize:Number(f.orchardSize.value),protectMature:f.protectMature.checked};
+ for(const k of ["stages","decay","warnings"])next[k]=p[k].map((_,i)=>Number(f.elements[k+"-"+i].value));
+ if(!Annual.validateAnnual(next))return status.textContent="راجعي ترتيب المراحل والتنبيهات والمدة.";
+ b.disabled=true;try{const rows=await data(db.from("ghiras_annual_policy").update({configuration:next,revision:row.revision+1,updated_at:new Date().toISOString()}).eq("id",1).eq("revision",row.revision).select("revision"));if(!rows.length)throw Error("conflict");if(account===owner){s.annualPolicy=next;s.annualPolicyRevision=rows[0].revision;save();closeModal();toast("تم حفظ إعدادات النمو السنوي.");}}catch{status.textContent="تعذّر الحفظ؛ أعيدي فتح لوحة الإعدادات.";}finally{b.disabled=false;}
+ };
+ }catch{toast("تعذر تحميل إعدادات النمو السنوي.");}
 }

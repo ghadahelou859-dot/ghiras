@@ -31,7 +31,7 @@ function signText(text,sub){
  x.fillStyle="#6f5032";x.fillRect(0,0,1024,360);
  for(let i=0;i<20;i++){x.fillStyle=i%2?"#765b3d":"#725437";x.fillRect(0,i*18,1024,18);}
  x.strokeStyle="#c8af86";x.lineWidth=9;x.strokeRect(24,24,976,312);
- x.fillStyle="#f6f3eb";x.textAlign="center";x.direction="rtl";x.font="bold 103px Tahoma, Arial";x.fillText(text,512,154);x.font="45px Tahoma, Arial";x.fillText(sub,512,252);
+ x.fillStyle="#f6f3eb";x.textAlign="center";x.direction="rtl";x.font="bold 103px Tahoma, Arial";x.fillText(text,512,154,900);x.font="45px Tahoma, Arial";x.fillText(sub,512,252,900);
  const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex;
 }
 function terrain(scene,quality,night) {
@@ -150,6 +150,10 @@ export async function createOrchard(host, config) {
  const loading=safePlants.map(async(p,i)=>{
   const template=await getModel(clamp(Number(p.level)||0,0,4),quality);if(dead)return;
   const root=template.clone(true);const [x,z]=layouts[i];root.position.set(x,0,z);root.rotation.y=i*1.43;
+  // Annual stages sharing a geometry still differ visibly in size. An old
+  // olive remains in the scene and gradually thickens over subsequent years.
+  const stagescale=p.stage===3?.78:p.stage===5?.75:p.stage===6?.90:p.completedOn?1+Math.min(.28,Math.max(0,(p.age||365)-365)/3650):1;
+  root.scale.setScalar(stagescale);
   const foliage=[],fruits=[];let modelSize=p.level===4?3.8:p.level===3?2.6:p.level===2?1.2:p.level===1?.4:.1;
   root.traverse(o=>{if(!o.isMesh)return;o.userData.shared=true;o.material=o.material.clone();o.userData.cloneMat=true;o.castShadow=true;o.receiveShadow=true;
    if(o.name==="Bark"||o.material.name==="Bark"){o.material.map=barkMap;o.material.normalMap=barkNorm;o.material.normalScale.set(.85,.85);o.material.roughness=.96;o.material.color.setRGB(1.5,1.5,1.5);}
@@ -175,7 +179,13 @@ export async function createOrchard(host, config) {
   const patch=new T.Mesh(patchGeometry,materials.soil.clone());patch.material.map=materials.soil.map;patch.material.color.set(p.watered===config.today?"#5c4b35":"#aa9678");patch.material.normalMap=materials.soil.normalMap;patch.rotation.x=-Math.PI/2;patch.position.set(x,.001,z);patch.scale.setScalar(p.level>=2?1.02:.48);patch.receiveShadow=true;patch.userData.shared=true;patch.userData.cloneMat=true;scene.add(patch,root);
   const hit=new T.Mesh(new T.SphereGeometry(Math.max(.43,modelSize*.39),9,7),new T.MeshBasicMaterial({visible:false}));hit.position.set(x,Math.max(.28,modelSize*.47),z);hit.userData.plantId=p.id;scene.add(hit);proxies.push(hit);
   plants.set(p.id,{root,patch,foliage,fruits,p,x,z,modelSize,phase:i*1.7});
-  if(p.level<2){const stake=solid(new T.BoxGeometry(.035,.22,.035),materials.wood,x+.22,.11,z-.16);scene.add(stake);scene.add(solid(new T.BoxGeometry(.19,.09,.036),materials.wood,x+.22,.24,z-.16));}
+  // One real wooden identifier next to each tree, with private name drawn
+  // locally in the scene (no upload or external font / image request).
+  const sx=x+(i%2?-.95:.95), sz=z+.78;
+  scene.add(solid(new T.BoxGeometry(.055,.65,.055),materials.wood,sx,.325,sz));
+  scene.add(solid(new RoundedBoxGeometry(.82,.32,.075,2,.02),materials.wood,sx,.67,sz));
+  const txt=String(p.displayName||"زيتون").slice(0,24);
+  const label=solid(new T.PlaneGeometry(.78,.28),new T.MeshStandardMaterial({map:signText(txt,p.completedOn?"معمّرة":(p.label||"غرسة زيتون")),roughness:.9}),sx,.67,sz+.041);label.castShadow=false;scene.add(label);
   renderer.shadowMap.needsUpdate=true;
  });
  let pose={x:0,z:9.3,yaw:0,pitch:.045,overhead:false};
@@ -243,6 +253,13 @@ export async function createOrchard(host, config) {
   for(let i=effects.length-1;i>=0;i--){const e=effects[i],t=clamp((now-e.start)/1850,0,1);e.run(t);if(t>=1){scene.remove(e.group);disposeTree(e.group);effects.splice(i,1);activeEffect=null;}}
   renderer.render(scene,camera);
  };
- const api={select:choose,action,walk,pose:()=>({...pose}),dispose(){dead=true;cancelAnimationFrame(raf);observer.disconnect();disposeTree(scene);barkMap.dispose();barkNorm?.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();},ready:Promise.all(loading).then(()=>{if(!dead){adjust();config.onReady?.();}})};
+ const api={select:choose,action,walk,snapshot(){
+  if(dead)return Promise.resolve(null);
+  renderer.render(scene,camera);
+  const output=document.createElement("canvas"),width=Math.min(720,canvas.width);
+  output.width=width;output.height=Math.max(1,Math.round(width*canvas.height/canvas.width));
+  output.getContext("2d").drawImage(canvas,0,0,output.width,output.height);
+  return new Promise(resolve=>output.toBlob(resolve,"image/jpeg",.72));
+ },pose:()=>({...pose}),dispose(){dead=true;cancelAnimationFrame(raf);observer.disconnect();disposeTree(scene);barkMap.dispose();barkNorm?.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();},ready:Promise.all(loading).then(()=>{if(!dead){adjust();config.onReady?.();}})};
  raf=requestAnimationFrame(loop);return api;
 }

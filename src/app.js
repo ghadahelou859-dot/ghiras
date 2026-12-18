@@ -513,7 +513,7 @@ function render() {
   unmountOrchard();
   displayedDay = today();
   updateGardenLife();
-  let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",orchard:"بستان الزيتون",memories:"حديقة الذكريات",treasures:"كنوز غِراسي"}[page] || "الإعدادات");
+  let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",orchard:Annual.orchardNames[orchardKind]||"البستان",memories:"حديقة الذكريات",treasures:"كنوز غِراسي"}[page] || "الإعدادات");
   $("heading").textContent = title;
   $("date").textContent = (s.offset ? "محاكاة اليوم • " : "") + today();
   $("nav").innerHTML = pages
@@ -681,11 +681,11 @@ function home() {
     d = daily(today()),
     p = plants(),
     dry = p.filter((x) => x.dry).length;
-  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="eyebrow">رحلتك اليومية</div><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [p.reduce((n, x) => n + x.n, 0), "غِراس رمزي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<button onclick="go('adhkar')">ابدأ الذكر</button> <button onclick="go('community')">حديقتنا الجماعية</button></div>${gardenRiskBanner()}${orchardEntry()}<section class="card garden-upgrade"><div><h2>حديقة غِراس التفاعلية</h2><p>ازرعي بذورك، تجوّلي واعتني بها، وتابعي ذكريات نموها.</p></div><button class="primary" onclick="go('care')">دخول حديقة العناية</button><button onclick="go('treasures')">كنوز غِراسي</button></section><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div>`;
+  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="eyebrow">رحلتك اليومية</div><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [p.reduce((n, x) => n + x.n, 0), "غِراس رمزي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<button onclick="go('adhkar')">ابدأ الذكر</button> <button onclick="go('community')">حديقتنا الجماعية</button></div>${gardenRiskBanner()}${orchardEntry()}<section class="card garden-upgrade"><div><h2>حديقة غِراس التفاعلية</h2><p>ازرعي بذورك، تجوّلي واعتني بها، وتابعي ذكريات نموها.</p></div><button class="primary" onclick="go('care')">دخول حديقة العناية</button><button onclick="go('treasures')">كنوز غِراسي</button></section><details class="card"><summary>سجل الحديقة الرمزية السابق</summary><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div></details>`;
 }
 function adhkar() {
   let d = daily(today());
-  const oliveList=orchardOlives();
+  const oliveList=allOrchardPlants();
   if (focusId) {
     let x = s.items.find((i) => i.id === focusId);
     if (!x) {
@@ -703,7 +703,7 @@ function adhkar() {
     .map((x) => {
       let r = record(x.id),
         t = target(x);
-      return `<div class="entry"><div class="row"><div style="flex:1;min-width:0"><h3>${types[x.type]} ${esc(x.text)}</h3><div class="count"><small>${fmt(total(r))} / ${t} ${total(r) >= t ? "✓" : ""} • ${r.inside} عداد + ${r.manual} يدوي</small>${bar((total(r) / t) * 100)}</div></div><div class="controls"><button class="minus" onclick="tap('${x.id}',-1)" aria-label="تراجع">−</button><button class="plus" onclick="tap('${x.id}',1)" aria-label="تسجيل ذكر واحد">+</button></div></div><div class="row wrap"><small>${x.fixed ? "عدد مأثور ثابت" : x.plan.paused ? "الهدف ثابت مؤقتًا" : t === x.plan.max ? "بلغت الهدف النهائي" : `+${x.plan.step} كل ${x.plan.interval} ${x.plan.mode === "completed" ? "يوم مكتمل" : "أيام"}`}</small><div><button class="small ghost" onclick="startSession('${x.id}')">جلسة</button> <button class="small ghost" onclick="manualForm('${x.id}')">يدوي</button> <button class="small ghost" onclick="editItem('${x.id}')">تعديل</button> ${orchardLinkedThumbnail(x.id,oliveList)}</div></div></div>`;
+      return `<div class="entry"><div class="row"><div style="flex:1;min-width:0"><h3>${esc(x.text)}</h3><div class="count"><small>${fmt(total(r))} / ${t} ${total(r) >= t ? "✓" : ""} • ${r.inside} عداد + ${r.manual} يدوي</small>${bar((total(r) / t) * 100)}</div></div><div class="controls"><button class="minus" onclick="tap('${x.id}',-1)" aria-label="تراجع">−</button><button class="plus" onclick="tap('${x.id}',1)" aria-label="تسجيل ذكر واحد">+</button></div></div><div class="row wrap"><small>${x.fixed ? "عدد مأثور ثابت" : x.plan.paused ? "الهدف ثابت مؤقتًا" : t === x.plan.max ? "بلغت الهدف النهائي" : `+${x.plan.step} كل ${x.plan.interval} ${x.plan.mode === "completed" ? "يوم مكتمل" : "أيام"}`}</small><div><button class="small ghost" onclick="startSession('${x.id}')">جلسة</button> <button class="small ghost" onclick="manualForm('${x.id}')">يدوي</button> <button class="small ghost" onclick="editItem('${x.id}')">تعديل</button> ${orchardLinkedThumbnail(x.id,oliveList)}</div></div></div>`;
     })
     .join(
       "",
@@ -773,7 +773,7 @@ function editItem(id) {
       )
       .join(
         "",
-      )}</select></label>${x?.fixed ? `<p class="full">عدد ثابت: ${x.fixed} — لا يخضع للزيادة.</p>` : `<label>بداية المرحلة<input name="start" type="number" min="1" max="100000" value="${x ? target(x) : p.start}" required></label><label>كل كم يوم؟<input name="interval" type="number" min="1" max="365" value="${p.interval}" required></label><label>مقدار الزيادة<input name="step" type="number" min="1" max="100000" value="${p.step}" required></label><label>الهدف النهائي<input name="max" type="number" min="1" max="100000" value="${p.max}" required></label><label class="full">طريقة الزيادة<select name="mode"><option value="completed" ${p.mode === "completed" ? "selected" : ""}>بعد أيام تحقيق الهدف</option><option value="calendar" ${p.mode === "calendar" ? "selected" : ""}>حسب مرور الأيام</option></select></label><label class="full"><input name="paused" type="checkbox" ${p.paused ? "checked" : ""}> تثبيت الهدف مؤقتًا</label><div class="note full" id="planPreview"></div>`}</div><button class="primary" type="submit">حفظ</button> ${x ? `<button class="danger" type="button" onclick="archive('${x.id}')">حذف الذكر من القائمة</button>` : ""}</form>`,
+      )}</select></label>${x?.fixed ? `<p class="full">عدد ثابت: ${x.fixed} — لا يخضع للزيادة.</p>` : `<label>بداية المرحلة<input name="start" type="number" min="1" max="100000" value="${x ? target(x) : p.start}" required></label><label>كل كم يوم؟<input name="interval" type="number" min="1" max="365" value="${p.interval}" required></label><label>مقدار الزيادة<input name="step" type="number" min="1" max="100000" value="${p.step}" required></label><label>الهدف النهائي<input name="max" type="number" min="1" max="100000" value="${p.max}" required></label><label class="full">طريقة الزيادة<select name="mode"><option value="completed" ${p.mode === "completed" ? "selected" : ""}>بعد أيام تحقيق الهدف</option><option value="calendar" ${p.mode === "calendar" ? "selected" : ""}>حسب مرور الأيام</option></select></label><label class="full"><input name="paused" type="checkbox" ${p.paused ? "checked" : ""}> تثبيت الهدف مؤقتًا</label><div class="note full" id="planPreview"></div>`}</div>${!x?'<label><input type="checkbox" name="linkSeed" checked> اختيار غرسة مرتبطة بعد حفظ الذكر</label>':""}<button class="primary" type="submit">حفظ</button> ${x ? `<button class="danger" type="button" onclick="archive('${x.id}')">حذف الذكر من القائمة</button>` : ""}</form>`,
   );
   let f = $("edit");
   function pv() {
@@ -830,6 +830,7 @@ function editItem(id) {
     closeModal();
     render();
     toast("تم الحفظ");
+    if(!x&&d.has("linkSeed"))openOrchardPlant(item.id,"");
   };
 }
 function archive(id) {
@@ -930,7 +931,7 @@ function joinCampaign(id) {
   startSession(x.id, id);
 }
 function library() {
-  return `<div class="card"><h2>مكتبة الأذكار</h2><p class="muted">محتوى تجريبي مختصر، يحتاج إلى مراجعة دينية كاملة قبل النشر. الأعداد الشخصية ليست بديلًا عن الأعداد المأثورة.</p>${s.publicItems.map((x) => `<div class="entry row"><div style="flex:1"><h3>${types[x.type]} ${esc(x.text)}</h3><small>${x.fixed ? "عدد ثابت: " + x.fixed : "ذكر مطلق • خطة شخصية مرنة"}</small>${explain(x)}${x.source ? `<p class="muted">${esc(x.source)}</p>` : ""}</div><button class="small" onclick="addLib('${x.id}')">${active().some((i) => i.text === x.text) ? "مضاف" : "إضافة"}</button></div>`).join("")}</div>`;
+  return `<div class="card"><h2>مكتبة الأذكار</h2><p class="muted">محتوى تجريبي مختصر، يحتاج إلى مراجعة دينية كاملة قبل النشر. الأعداد الشخصية ليست بديلًا عن الأعداد المأثورة.</p>${s.publicItems.map((x) => `<div class="entry row"><div style="flex:1"><h3>${esc(x.text)}</h3><small>${x.fixed ? "عدد ثابت: " + x.fixed : "ذكر مطلق • خطة شخصية مرنة"}</small>${explain(x)}${x.source ? `<p class="muted">${esc(x.source)}</p>` : ""}</div><button class="small" onclick="addLib('${x.id}')">${active().some((i) => i.text === x.text) ? "مضاف" : "إضافة"}</button></div>`).join("")}</div>`;
 }
 function addLib(id) {
   let x = s.publicItems.find((i) => i.id === id);

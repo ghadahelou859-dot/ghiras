@@ -295,7 +295,7 @@ async function loadAdmin() {
       ["إجمالي التكلفة بالدولار", costs.toFixed(2)],
     ];
     panel.innerHTML =
-      '<section class="manage"><h2>إعدادات الحديقة والمكافآت</h2><button onclick="openRewardAdmin()">تعديل الأعداد والمدد</button></section>' + "<h2>تقرير آخر ٣٠ يومًا</h2><p>تقتصر مؤشرات النشاط على الموافقات. تحقيق الأهداف محسوب لأيام الخطط المسجلة فقط.</p>" +
+      '<section class="manage"><h2>إعدادات الحديقة والمكافآت</h2><button onclick="openRewardAdmin()">تعديل الأعداد والمدد</button><button onclick="openAnnualAdmin()">دورات النمو السنوية والبساتين</button></section>' + "<h2>تقرير آخر ٣٠ يومًا</h2><p>تقتصر مؤشرات النشاط على الموافقات. تحقيق الأهداف محسوب لأيام الخطط المسجلة فقط.</p>" +
       reportRows
         .map(([k, v]) => `<p class="row">${k}<b>${v ?? "—"}</b></p>`)
         .join("") +

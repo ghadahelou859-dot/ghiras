@@ -1,3 +1,4 @@
+import * as Annual from "./annual-growth.js";
 import {defaultPolicy,regularSpecies,rareSpecies,validOrDefault,plantRules,rulesFor} from "./reward-policy.js";
 // Personal garden cosmetics are deliberately separate from the immutable dhikr
 // ledger. All dates are civil days; no background timer or server fee needed.
@@ -10,6 +11,13 @@ export const species = Object.freeze({
   blueRose: {name:"ورد أزرق نادر",icon:"💠",shape:"flower",color:"#718fc4"},
   cherry: {name:"كرز مزهر نادر",icon:"🌸",shape:"tree",color:"#d19cae"},
   goldPalm: {name:"نخلة ذهبية نادرة",icon:"🌴",shape:"palm",color:"#c4ad65"},
+  lemon: {name:"ليمون",icon:"🍋",shape:"tree",color:"#89a85a"},
+  pomegranate: {name:"رمان",icon:"🌿",shape:"tree",color:"#628a5b"},
+  fig: {name:"تين",icon:"🌿",shape:"tree",color:"#688758"},
+  grape: {name:"عنب",icon:"🍇",shape:"tree",color:"#678c59"},
+  almond: {name:"لوز",icon:"🌸",shape:"tree",color:"#a4b28a"},
+  apple: {name:"تفاح",icon:"🍎",shape:"tree",color:"#73994c"},
+  seasonal: {name:"زهرة موسمية",icon:"🌷",shape:"flower",color:"#d8a675"},
   lavender: { name: "خزامى", icon: "🪻", shape: "flower", color: "#9b86b6" },
 });
 export const stages = ["بذرة", "برعم", "غرسة", "نامية", "مزهرة / مثمرة"];
@@ -22,7 +30,7 @@ const validDate = (v) =>
   /^\d{4}-\d{2}-\d{2}$/.test(v) &&
   Number.isFinite(toDay(v));
 const nonnegative = (x) => Math.max(0, Math.floor(Number(x) || 0));
-const cap = 48;
+const cap = 48; // legacy garden only; linked orchards use paginated land.
 export function createGarden(date, policy = defaultPolicy) {
   return {
     version: 1,
@@ -40,12 +48,14 @@ export function createGarden(date, policy = defaultPolicy) {
     revision: 0,
   };
 }
-export function dailyActivity(records = {}, extras = {}) {
-  const result = {}, byPlan = {};
+export function dailyActivity(records = {}, extras = {}, goalFor=null) {
+  const result = {}, byPlan = {}, goals = {};
   for (const [d, r] of Object.entries(records)) {
     if (!validDate(d)) continue;
     for (const [id,row] of Object.entries(r || {})) {
       (byPlan[id] ??= {})[d] = nonnegative(row?.inside) + nonnegative(row?.manual);
+      const target = Number(row?.goal ?? goalFor?.(id,d));
+      if(Number.isFinite(target)&&target>0)(goals[id]??={})[d]=target;
     }
     result[d] = Object.values(r || {}).reduce(
       (n, row) => n + nonnegative(row?.inside) + nonnegative(row?.manual),
@@ -60,6 +70,7 @@ export function dailyActivity(records = {}, extras = {}) {
   // Non-enumerable: existing aggregate calculations, memory recipes and tests
   // still receive the same civil-date ledger. Per-plan activity is derived only.
   Object.defineProperty(result, "byPlan", {value: byPlan, enumerable:false});
+  Object.defineProperty(result, "goals", {value:goals,enumerable:false});
   return result;
 }
 export function plantActivity(p, activity) {
@@ -72,7 +83,7 @@ export function plantActivity(p, activity) {
 }
 export function linkPlant(g,id,planId,date) {
   const p=activePlants(g).find(p=>p.id===id);
-  if(!p || p.species!=="olive" || p.planId || !planId || !validDate(date))return false;
+  if(!p || p.planId || !planId || !validDate(date) || g.plants.some(x=>x.planId===planId&&x.annual&&!x.annual.companion&&!x.completedOn&&!x.lostOn))return false;
   // Keep all historical growth and the current day's activity untouched. The
   // linked plan takes effect tomorrow; never reassign an already linked plant.
   p.planId=String(planId); p.linkedFrom=plus(date,1); g.revision++;return true;
@@ -91,8 +102,13 @@ function protectedDays(g, begin, end) {
 // Evaluate each interval in chronological order: a new day of dhikr cannot
 // retroactively resurrect a plant already lost after thirty inactivity days.
 export function plantHealth(g, p, activity, date) {
+  const ledger=activity;
   activity=plantActivity(p,activity);
-  const rules=rulesFor(p),[thirst,wilt,critical,loss]=rules.decay;
+  const annual=p.annual&& !p.annual.companion;
+  const settings=Annual.annualPolicy(p.annual?.rules);
+  const protectedMature=annual&&p.completedOn&&p.completedOn<=date&&settings.protectMature;
+  const rules=rulesFor(p),[thirst,wilt,critical,loss]=annual?settings.decay:rules.decay;
+  const progress=annual?(p.completedOn&&p.completedOn<=date&&p.completedProgress?p.completedProgress:Annual.annualProgress(p,ledger,p.completedOn&&p.completedOn<date?p.completedOn:date)):null;
   if (p.lostOn)
     return {
       inactive: loss,
@@ -100,6 +116,7 @@ export function plantHealth(g, p, activity, date) {
       level: p.lossLevel || 0,
       health: 0,
       status: "lost",
+      ...(annual?{...Annual.visualStage(p,p.lossProgress||Annual.annualProgress(p,ledger,p.lostOn)),progress:p.lossProgress||Annual.annualProgress(p,ledger,p.lostOn),age:Annual.ageDays(p.planted,p.lostOn)}:{}),
     };
   let last = toDay(p.planted),
     end = toDay(date),
@@ -129,7 +146,7 @@ export function plantHealth(g, p, activity, date) {
   for (const next of points) {
     if (next <= last) continue;
     // The active day is not an inactivity day.
-    if (countGap(last, next - 1) >= loss) {
+    if (!protectedMature && countGap(last, next - 1) >= loss) {
       lostOn = findLoss(last, next - 1);
       break;
     }
@@ -137,7 +154,7 @@ export function plantHealth(g, p, activity, date) {
   }
   if (!lostOn) {
     inactivity = countGap(last, end);
-    if (inactivity >= loss) lostOn = findLoss(last, end);
+    if (!protectedMature && inactivity >= loss) lostOn = findLoss(last, end);
   }
   const limit = lostOn || date;
   let count = 0;
@@ -148,11 +165,15 @@ export function plantHealth(g, p, activity, date) {
   const growth = count + Math.max(0,p.fertilizer||0)*rules.fertilizerBoost;
   let level=0;
   for(let i=0;i<4;i++) if(growth>=rules.growAt[i]&&toDay(limit)-toDay(p.planted)>=rules.growDays[i]) level=i+1;
+  const actualProgress=annual?(lostOn?Annual.annualProgress(p,ledger,lostOn):progress):null;
+  const visual=annual?Annual.visualStage(p,actualProgress):null;
+  if(annual)level=visual.modelLevel;else if(p.annual?.companion)level=p.annual.visualFloor||0;
   return {
     inactive: lostOn ? loss : inactivity,
     lostOn,
     level,
-    growth,
+    growth:annual?actualProgress.units/1000:p.annual?.companion?p.annual.legacyGrowth||0:growth,
+    ...(annual?{...visual,progress:actualProgress,age:Annual.ageDays(p.planted,date),mature:!!p.completedOn}:{}),
     health: lostOn ? 0 : Math.max(0, 100 - Math.max(0, inactivity - thirst + 1) * (100/Math.max(1,loss-thirst+1))),
     status: lostOn
       ? "lost"
@@ -166,16 +187,43 @@ export function plantHealth(g, p, activity, date) {
   };
 }
 export const activePlants = (g) => g.plants.filter((p) => !p.lostOn);
-export function reconcile(g, activity, date, goalDone = false, policy=defaultPolicy) {
+export function reconcile(g, activity, date, goalDone = false, policy=defaultPolicy, annualConfig=null) {
   if (!validDate(date) || date < g.started) return false;
   let changed = false;
+  // Additive migration: preserve planted date and historical appearance.
+  // If several old plants share a plan, the newest becomes the yearly cycle;
+  // the others remain as independent legacy companions, not falsely matured.
+  if(annualConfig){
+    const linked=activePlants(g).filter(p=>p.planId&&!p.annual).sort((a,b)=>b.planted.localeCompare(a.planted));
+    const claimed=new Set(activePlants(g).filter(p=>p.annual&&!p.annual.companion&&!p.completedOn).map(p=>p.planId));
+    for(const p of linked){
+      const old=plantHealth(g,p,activity,date);
+      if(old.lostOn){p.lostOn=old.lostOn;p.lossLevel=old.level;g.history.push({day:old.lostOn,type:"lost",species:p.species,id:p.id});changed=true;continue;}
+      if(claimed.has(p.planId)){p.annual={companion:true,visualFloor:old.level,legacyGrowth:old.growth};changed=true;continue;}
+      claimed.add(p.planId);
+      p.annual={number:Annual.nextCycle(g,p.planId),from:p.linkedFrom||p.planted,rules:Annual.pinAnnual(annualConfig),visualFloor:old.level,legacyGrowth:old.growth};
+      changed=true;
+    }
+  }
   for (const p of activePlants(g)) {
     const h = plantHealth(g, p, activity, date);
-    if (h.lostOn) {
+    const closed=p.annual&&!p.annual.companion&&!p.completedOn?Annual.annualProgress(p,activity,date,{closed:true,limit:h.lostOn||date}):null;
+    if (h.lostOn && !(closed?.completion&&closed.completion<h.lostOn&&Annual.annualPolicy(p.annual.rules).protectMature)) {
       p.lostOn = h.lostOn;
       p.lossLevel = h.level;
-      g.history.push({ day: h.lostOn, type: "lost", species: p.species });
+      if(h.progress)p.lossProgress=structuredClone(h.progress);
+      g.history.push({ day: h.lostOn, type: "lost", species: p.species,id:p.id });
       changed = true;
+    } else if(p.annual&&!p.annual.companion&&!p.completedOn){
+      // Finalize closed civil days only, so same-day correction cannot unlock
+      // and award the same annual cycle twice. Retain the completed count.
+      const done=closed||Annual.annualProgress(p,activity,date,{closed:true});
+      if(done.completion){
+        p.completedOn=done.completion;p.completedProgress=done;
+        g.seeds[p.species]=nonnegative(g.seeds[p.species])+Annual.annualPolicy(p.annual.rules).annualSeeds;
+        g.history.push({day:done.completion,type:"annual-complete",species:p.species,id:p.id,cycle:p.annual.number});
+        changed=true;
+      }
     }
   }
   if (goalDone && !g.earned[date]) {
@@ -192,28 +240,41 @@ export function reconcile(g, activity, date, goalDone = false, policy=defaultPol
   if (changed) g.revision++;
   return changed;
 }
-export function plant(g, kind, activity, date, id, policy=defaultPolicy, planId=null) {
+export function plant(g, kind, activity, date, id, policy=defaultPolicy, planId=null, annualConfig=null) {
   if (
     !species[kind] ||
-    !g.seeds[kind] ||
-    activePlants(g).length >= Math.min(cap, g.plots * 6) ||
+    (!g.seeds[kind] && !(annualConfig&&planId&&((!g.plants.some(p=>p.planId===planId)&&!rareSpecies.includes(kind))||(!rareSpecies.includes(kind)&&g.plants.some(p=>p.planId===planId&&p.completedOn&&!p.renewedOn))))) ||
+    (!annualConfig&&activePlants(g).length >= Math.min(cap, g.plots * 6)) ||
+    (annualConfig&&(!planId||!Annual.cycleAvailable(g,planId))) ||
     !validDate(date) ||
     date < g.started ||
     g.plants.some((p) => p.id === id)
   )
     return false;
+  // First cycle or completed-cycle renewal may use one free normal seed.
+  // Rare varieties still require previously earned seeds.
+  if(annualConfig&&planId){
+    const prior=g.plants.filter(p=>p.planId===planId&&p.completedOn).sort((a,b)=>b.completedOn.localeCompare(a.completedOn));
+    if(prior.some(p=>p.completedOn>=date))return false;
+    if(!g.seeds[kind]&&!rareSpecies.includes(kind)&&!g.plants.some(p=>p.planId===planId))g.seeds[kind]=1;
+    if(!g.seeds[kind]&&!rareSpecies.includes(kind)&&prior[0]&&!prior[0].renewedOn)g.seeds[kind]=1;
+    if(!g.seeds[kind])return false;
+    if(prior[0]&&!prior[0].renewedOn)prior[0].renewedOn=date;
+  }
   g.seeds[kind]--;
+  if(annualConfig)g.plots=Math.max(g.plots,Math.ceil((activePlants(g).length+1)/6));
   g.plants.push({
     id,
     species: kind,
     planted: date,
     baseline: (planId && activity.byPlan ? activity.byPlan[planId]?.[date] : activity[date]) || 0,
     ...(planId ? {planId:String(planId),linkedFrom:date} : {}),
+    ...(annualConfig ? {annual:{number:Annual.nextCycle(g,planId),from:date,rules:Annual.pinAnnual(annualConfig)},harvestCount:0}:{}),
     watered: null,
     fertilizer: 0,
     rules:plantRules(policy),
   });
-  g.history.push({ day: date, type: "planted", species: kind });
+  g.history.push({ day: date, type: "planted", species: kind,id });
   g.revision++;
   return true;
 }
@@ -221,7 +282,7 @@ export function act(g, id, action, activity, date, goalDone = false) {
   const p = g.plants.find((x) => x.id === id);
   if (!p || p.lostOn || !validDate(date) || date < p.planted) return false;
   const h = plantHealth(g, p, activity, date), rules=rulesFor(p);
-  if (h.lostOn || !(plantActivity(p,activity)[date] > 0)) return false;
+  if (h.lostOn || !((p.completedOn?activity:plantActivity(p,activity))[date] > 0)) return false;
   if (action === "water" && p.watered !== date) p.watered = date;
   else if (action === "fertilize" && goalDone && p.fertilized !== date) {
     p.fertilized = date;
@@ -234,15 +295,16 @@ export function act(g, id, action, activity, date, goalDone = false) {
     (!p.harvested || toDay(date) - toDay(p.harvested) >= rules.harvestInterval)
   ) {
     p.harvested = date;
+    p.harvestCount=(p.harvestCount||0)+1;
     g.seeds[p.species] = nonnegative(g.seeds[p.species]) + rules.harvestSeeds;
   } else if (
     action === "rescue" &&
-    plantHealth(g, p, activity, plus(date, -1)).inactive >= rules.decay[1] &&
+    plantHealth(g, p, activity, plus(date, -1)).inactive >= (p.annual&&!p.annual.companion?Annual.annualPolicy(p.annual.rules).decay:rules.decay)[1] &&
     p.rescued !== date
   ) {
     p.rescued = date;
   } else return false;
-  g.history.push({ day: date, type: action, species: p.species });
+  g.history.push({ day: date, type: action, species: p.species,id:p.id });
   g.revision++;
   return true;
 }
@@ -265,7 +327,6 @@ export function vacation(g, date, length, policy=defaultPolicy) {
 export function expand(g, policy=defaultPolicy) {
   const cost=validOrDefault(policy).expansionCost;
   if (
-    g.plots >= 8 ||
     regularSpecies.reduce((n,k)=>n+nonnegative(g.seeds[k]),0)<cost
   )
     return false;
@@ -305,6 +366,9 @@ export function capture(g, activity, date, lighting) {
   const frame = {
     day: date,
     plants: visible.map((p) => [p.species, p.level, Math.round(p.health)]),
+    // No personal text or totals in each plant recipe; retained identifiers
+    // allow longitudinal comparisons. Existing album format stays compatible.
+    orchardPlants: visible.filter(p=>p.annual&&!p.annual.companion).map(p=>[p.id,p.species,p.level,Math.round(p.health),p.stage??null,p.completedOn||null]),
     count: Object.entries(activity)
       .filter(([d]) => d <= date)
       .reduce((n, [, v]) => n + v, 0),
@@ -335,7 +399,9 @@ export function capture(g, activity, date, lighting) {
     if (date < g.years[year].first.day) g.years[year].first = frame;
     if (date >= g.years[year].last.day) g.years[year].last = frame;
   }
-  g.memories[date] = frame;
+  // Monthly/yearly first/last retain the full private plant identities.
+  // Avoid duplicating these in the 90-day rolling recipe list.
+  const {orchardPlants,...dailyFrame}=frame;g.memories[date] = dailyFrame;
   const dates = Object.keys(g.memories).sort();
   for (const d of dates.slice(0, Math.max(0, dates.length - 90)))
     delete g.memories[d];
@@ -356,20 +422,21 @@ export function framePlants(frame) {
 // Calendar reminders are forecasts assuming no further activity. They do not
 // falsely record dhikr, and no identifiers or counts are exported.
 export function warningSchedule(g, activity, date) {
-  const due = new Set();
-  for (const p of activePlants(g)) {
-    const now = plantHealth(g, p, activity, date);
-    if (now.lostOn) continue;
-    for (const threshold of rulesFor(p).warnings) {
-      if (now.inactive >= threshold) continue;
-      for (let i = 1; i <= rulesFor(p).decay[3]+365; i++) {
-        const next = plus(date, i),
-          h = plantHealth(g, p, activity, next);
-        if (h.inactive >= threshold) {
-          due.add(next);
-          break;
-        }
+  const due = new Set(), current=toDay(date);
+  for(const p of activePlants(g)){
+    const now=plantHealth(g,p,activity,date);
+    if(now.lostOn)continue;
+    const policy=p.annual&&!p.annual.companion?Annual.annualPolicy(p.annual.rules):rulesFor(p);
+    for(const target of policy.warnings){
+      if(now.inactive>=target)continue;
+      const needed=target-now.inactive;
+      let end=current,remaining=needed;
+      const limit=needed+g.vacations.reduce((n,v)=>n+Math.max(0,toDay(v.end)-toDay(v.start)+1),0);
+      for(let i=1;i<=limit&&remaining>0;i++){
+        end=current+i;
+        if(!g.vacations.some(v=>toDay(v.start)<=end&&toDay(v.end)>=end))remaining--;
       }
+      if(!remaining)due.add(dateAt(end));
     }
   }
   return [...due].sort();

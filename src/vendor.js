@@ -6,6 +6,7 @@ import { createClient } from "@supabase/supabase-js";
 import { zipSync, strToU8 } from "fflate";
 import { drawGarden } from "./garden.js";
 import * as rewards from "./reward-policy.js";
+import * as annual from "./annual-growth.js";
 import * as life from "./garden-life.js";
 if (Capacitor.isNativePlatform()) clearOldExports();
 const endpoint = "https://lzezjvshyaulfvsvyvcn.supabase.co";
@@ -34,6 +35,7 @@ window.Ghiras = {
   nativeShare: Capacitor.isNativePlatform() ? nativeShare : null,
   drawGarden,
   life,
+  annual,
   rewards,
   connectionCheck,
   calendar,
