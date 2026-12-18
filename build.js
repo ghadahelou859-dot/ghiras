@@ -1,4 +1,9 @@
 import { build } from "esbuild";
+import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+// The large original GLBs and PBR textures are reproducible from this script.
+if (!existsSync("assets/orchard/olive-4-high.glb") || !existsSync("assets/orchard/bark-normal.jpg"))
+  execFileSync("python3", ["scripts/generate_olive.py"], {stdio:"inherit"});
 const key = process.env.GHIRAS_PUBLISHABLE_KEY || "";
 if (key && !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))
   throw Error("Only a Supabase publishable key is supported");
@@ -9,8 +14,9 @@ await build({
   minify: true,
   define: { GHIRAS_KEY: JSON.stringify(key) },
 });
+await build({entryPoints:["src/orchard-scene.js"],outfile:"dist/orchard-scene.js",format:"esm",bundle:true,minify:true});
 // Distribute only the browser shell. The review SQL and tests stay outside it.
-import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
+import { mkdir, copyFile, readFile, writeFile, readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 const files = [
@@ -20,11 +26,14 @@ const files = [
   "icons/512.png",
   "src/app.js",
   "src/garden-ui.js",
+  "src/orchard-ui.js",
+  "dist/orchard-scene.js",
   "src/cloud.js",
   "src/content.js",
   "src/style.css",
   "dist/app.js",
 ];
+for (const name of await readdir("assets/orchard")) if (/\.(glb|jpg)$/.test(name)) files.push("assets/orchard/"+name);
 const privatePreview = process.env.GHIRAS_PRIVATE_PREVIEW === "1";
 const digest = createHash("sha256");
 for (const file of files) {

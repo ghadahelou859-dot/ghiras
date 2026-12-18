@@ -7,6 +7,9 @@ const privatePreview =
 const assets = [
   "src/app.js",
   "src/garden-ui.js",
+  "src/orchard-ui.js",
+  "assets/orchard/olive-cover.jpg",
+  ...Array.from({length:5},(_,i)=>"assets/orchard/olive-stage-"+i+".jpg"),
   "src/cloud.js",
   "src/style.css",
   "src/content.js",

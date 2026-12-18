@@ -23,6 +23,7 @@ function switchUser(id) {
   reportRows = [];
   shareNumbers = false;
   resetCareView();
+  orchardReset();
   for (const view of Object.values(gardenViews))
     Object.assign(view, { angle: 0, zoom: 1, index: 0 });
   historyMonth = "";
@@ -482,7 +483,7 @@ async function sync() {
       (!focusId || s.extraDays[today()]) &&
       !["admin", "settings"].includes(page)
     )
-      render();
+      page==="orchard" ? requestOrchardRefresh() : render();
   } catch (error) {
     if (current())
       statusText(

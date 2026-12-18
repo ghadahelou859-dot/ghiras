@@ -41,9 +41,12 @@ export function createGarden(date, policy = defaultPolicy) {
   };
 }
 export function dailyActivity(records = {}, extras = {}) {
-  const result = {};
+  const result = {}, byPlan = {};
   for (const [d, r] of Object.entries(records)) {
     if (!validDate(d)) continue;
+    for (const [id,row] of Object.entries(r || {})) {
+      (byPlan[id] ??= {})[d] = nonnegative(row?.inside) + nonnegative(row?.manual);
+    }
     result[d] = Object.values(r || {}).reduce(
       (n, row) => n + nonnegative(row?.inside) + nonnegative(row?.manual),
       0,
@@ -54,7 +57,25 @@ export function dailyActivity(records = {}, extras = {}) {
       result[d] =
         (result[d] || 0) + nonnegative(x?.qty) + nonnegative(x?.others) + nonnegative(x?.manual) + nonnegative(x?.manualOthers);
   }
+  // Non-enumerable: existing aggregate calculations, memory recipes and tests
+  // still receive the same civil-date ledger. Per-plan activity is derived only.
+  Object.defineProperty(result, "byPlan", {value: byPlan, enumerable:false});
   return result;
+}
+export function plantActivity(p, activity) {
+  if (!p?.planId || !p?.linkedFrom || !activity?.byPlan) return activity;
+  const personal = activity.byPlan[p.planId] || {};
+  const filtered = {};
+  for (const [d,n] of Object.entries(activity)) if (d < p.linkedFrom) filtered[d] = n;
+  for (const [d,n] of Object.entries(personal)) if (d >= p.linkedFrom) filtered[d] = n;
+  return filtered;
+}
+export function linkPlant(g,id,planId,date) {
+  const p=activePlants(g).find(p=>p.id===id);
+  if(!p || p.species!=="olive" || p.planId || !planId || !validDate(date))return false;
+  // Keep all historical growth and the current day's activity untouched. The
+  // linked plan takes effect tomorrow; never reassign an already linked plant.
+  p.planId=String(planId); p.linkedFrom=plus(date,1); g.revision++;return true;
 }
 function protectedDays(g, begin, end) {
   return g.vacations.reduce(
@@ -70,6 +91,7 @@ function protectedDays(g, begin, end) {
 // Evaluate each interval in chronological order: a new day of dhikr cannot
 // retroactively resurrect a plant already lost after thirty inactivity days.
 export function plantHealth(g, p, activity, date) {
+  activity=plantActivity(p,activity);
   const rules=rulesFor(p),[thirst,wilt,critical,loss]=rules.decay;
   if (p.lostOn)
     return {
@@ -170,7 +192,7 @@ export function reconcile(g, activity, date, goalDone = false, policy=defaultPol
   if (changed) g.revision++;
   return changed;
 }
-export function plant(g, kind, activity, date, id, policy=defaultPolicy) {
+export function plant(g, kind, activity, date, id, policy=defaultPolicy, planId=null) {
   if (
     !species[kind] ||
     !g.seeds[kind] ||
@@ -185,7 +207,8 @@ export function plant(g, kind, activity, date, id, policy=defaultPolicy) {
     id,
     species: kind,
     planted: date,
-    baseline: activity[date] || 0,
+    baseline: (planId && activity.byPlan ? activity.byPlan[planId]?.[date] : activity[date]) || 0,
+    ...(planId ? {planId:String(planId),linkedFrom:date} : {}),
     watered: null,
     fertilizer: 0,
     rules:plantRules(policy),
@@ -198,7 +221,7 @@ export function act(g, id, action, activity, date, goalDone = false) {
   const p = g.plants.find((x) => x.id === id);
   if (!p || p.lostOn || !validDate(date) || date < p.planted) return false;
   const h = plantHealth(g, p, activity, date), rules=rulesFor(p);
-  if (h.lostOn || !(activity[date] > 0)) return false;
+  if (h.lostOn || !(plantActivity(p,activity)[date] > 0)) return false;
   if (action === "water" && p.watered !== date) p.watered = date;
   else if (action === "fertilize" && goalDone && p.fertilized !== date) {
     p.fertilized = date;
