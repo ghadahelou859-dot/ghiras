@@ -22,6 +22,7 @@ function switchUser(id) {
   adminRows = {};
   reportRows = [];
   shareNumbers = false;
+  resetCareView();
   for (const view of Object.values(gardenViews))
     Object.assign(view, { angle: 0, zoom: 1, index: 0 });
   historyMonth = "";
@@ -43,6 +44,7 @@ function switchUser(id) {
       offset: 0,
     });
   }
+  s.gardenRemoteReady = false;
   applyTheme(s.currentTheme);
   configureReminder();
   $("account").textContent = id ? "حسابي" : "الدخول";
@@ -430,6 +432,8 @@ async function sync() {
       } else s.extraDays[x.day] = x;
     }
     s.totals = totals;
+    await syncGardenCare(owner, state, current);
+    if (!current()) return;
     statusText(rerun ? "بانتظار المزامنة" : "تمت المزامنة");
     save();
     if (
@@ -521,4 +525,78 @@ function startCloud() {
       refreshContent();
     }
   }, 60000);
+}
+
+// Cosmetic state uses a separate table. Failure never blocks the dhikr ledger.
+async function syncGardenCare(owner, state, current) {
+  try {
+    const remote = await data(
+      db
+        .from("ghiras_garden_care")
+        .select("revision,state")
+        .eq("user_id", owner)
+        .maybeSingle(),
+    );
+    if (!current()) return;
+    const currentRevision = state.gardenCloudRevision || 0;
+    if (
+      remote &&
+      (remote.state?.version !== 1 || !Array.isArray(remote.state.plants))
+    )
+      throw Error("Unknown garden data");
+    state.gardenRemoteReady = true;
+    if (remote && remote.revision !== currentRevision) {
+      if (state.gardenCare && state.gardenDirty) {
+        state.gardenConflict = remote;
+        save();
+        return;
+      }
+      state.gardenCare = remote.state;
+      state.gardenCloudRevision = remote.revision;
+      delete state.gardenConflict;
+    }
+    if (state.gardenConflict) return;
+    if (!state.gardenCare) return;
+    updateGardenLife(true);
+    if (!remote || state.gardenDirty) {
+      const mark = state.gardenDirty,
+        revision = (remote?.revision || 0) + 1;
+      const payload = {
+        state: structuredClone(state.gardenCare),
+        revision,
+        updated_at: new Date().toISOString(),
+      };
+      let rows;
+      if (remote)
+        rows = await data(
+          db
+            .from("ghiras_garden_care")
+            .update(payload)
+            .eq("user_id", owner)
+            .eq("revision", remote.revision)
+            .select("revision"),
+        );
+      else
+        rows = await data(
+          db
+            .from("ghiras_garden_care")
+            .upsert({ user_id: owner, ...payload }, { ignoreDuplicates: true })
+            .select("revision"),
+        );
+      if (!current()) return;
+      if (!rows?.length) {
+        rerun = true;
+        return;
+      }
+      state.gardenCloudRevision = revision;
+      if (state.gardenDirty === mark) delete state.gardenDirty;
+      else rerun = true;
+    }
+    save();
+  } catch {
+    if (current()) {
+      state.gardenRemoteReady = false;
+      save();
+    }
+  }
 }

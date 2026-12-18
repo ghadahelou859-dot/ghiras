@@ -6,6 +6,7 @@ const privatePreview =
   privateBuild || new URL(self.registration.scope).hostname.endsWith(".chatgpt.site");
 const assets = [
   "src/app.js",
+  "src/garden-ui.js",
   "src/cloud.js",
   "src/style.css",
   "src/content.js",

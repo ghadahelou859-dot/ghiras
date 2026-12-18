@@ -490,7 +490,8 @@ midnight();
 
 function render() {
   displayedDay = today();
-  let title = pages.find((x) => x[0] === page)?.[2] || "الإعدادات";
+  updateGardenLife();
+  let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",memories:"حديقة الذكريات"}[page] || "الإعدادات");
   $("heading").textContent = title;
   $("date").textContent = (s.offset ? "محاكاة اليوم • " : "") + today();
   $("nav").innerHTML = pages
@@ -501,11 +502,13 @@ function render() {
     )
     .join("");
   $("view").innerHTML = (
-    { home, adhkar, community, library, history, admin, settings }[page] || home
+    { home, adhkar, community, library, history, admin, settings, care: carePage, memories: memoriesPage }[page] || home
   )();
   showExtra();
   save();
   if (["home", "community"].includes(page)) renderGarden();
+  if (page === "care") drawCare();
+  if (page === "memories") drawMemory();
   if (page === "admin" && canManage) loadAdmin();
   if (page === "settings" && account) {
     document.querySelectorAll("#view .card").forEach((el) => {
@@ -655,7 +658,7 @@ function home() {
     d = daily(today()),
     p = plants(),
     dry = p.filter((x) => x.dry).length;
-  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="eyebrow">رحلتك اليومية</div><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [p.reduce((n, x) => n + x.n, 0), "غِراس رمزي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<button onclick="go('adhkar')">ابدأ الذكر</button> <button onclick="go('community')">حديقتنا الجماعية</button></div><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div>`;
+  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="eyebrow">رحلتك اليومية</div><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [p.reduce((n, x) => n + x.n, 0), "غِراس رمزي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<button onclick="go('adhkar')">ابدأ الذكر</button> <button onclick="go('community')">حديقتنا الجماعية</button></div>${gardenRiskBanner()}<section class="card garden-upgrade"><div><h2>حديقة غِراس التفاعلية</h2><p>ازرعي بذورك، تجوّلي واعتني بها، وتابعي ذكريات نموها.</p></div><button class="primary" onclick="go('care')">دخول حديقة العناية</button></section><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div>`;
 }
 function adhkar() {
   let d = daily(today());

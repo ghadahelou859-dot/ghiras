@@ -753,3 +753,36 @@ small,
     height: 48px;
   }
 }
+/* Ghiras care beta: restrained brand palette, phone-first larger controls. */
+.garden-upgrade,.care-head,.garden-intro{background:linear-gradient(135deg,#f8f5ed,#e5eee3);border:1px solid #cbd9cb}
+.garden-upgrade{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.garden-upgrade h2,.care-head h2,.garden-intro h2{color:#426B80;margin:0 0 8px}
+.garden-upgrade p{margin:0;color:#455e54;font-size:14px}
+.care-garden{padding:0;overflow:hidden;background:#DCEAF0}
+.care-scene{position:relative;overflow:hidden;min-height:180px;background:linear-gradient(#b9d5e0,#f6f3eb)}
+.care-scene svg{display:block;width:100%;height:auto;aspect-ratio:980 / 462;touch-action:pan-y}
+.care-controls{padding:12px;background:#f6f3eb}
+.care-controls button,.care-actions button{min-height:44px}
+.care-overlay{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;font-size:clamp(24px,7vw,65px);opacity:0}
+.care-overlay.playing{animation:care-action 1.6s ease-out 1}
+@keyframes care-action{0%{opacity:0;transform:translateY(-22px) scale(.8)}25%{opacity:1}80%{opacity:1}100%{opacity:0;transform:translateY(22px) scale(1.18)}}
+@media(prefers-reduced-motion:reduce){.care-overlay.playing{animation:none;opacity:.85}}
+.seed-grid,.care-plants{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:9px;margin:12px 0}
+.seed-grid>*,.care-plants button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:#f8f7ef;border:1px solid #cdd9cd;border-radius:14px;padding:12px;min-width:0;text-align:center}
+.seed-grid span,.plant-choice .kind{font-size:31px}
+.plant-choice.selected{border:2px solid #426B80;background:#e2eef0}
+.plant-choice small{font-size:12px;color:#45655a}
+.mini-health{display:block;height:5px;width:100%;border-radius:4px;background:#dfd9c9;overflow:hidden}
+.mini-health i{display:block;height:100%;background:#72967d}
+.care-detail{padding:14px;border:1px solid #d5dece;border-radius:14px;background:#f8faf1;margin-top:14px}
+.care-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px}
+.care-actions button{padding:7px 3px;font-size:13px}
+.care-warning{border:1px solid #d9bd98;background:#fcf1df}
+.decor-options{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0}
+.decor-options label{background:#eef1e8;border-radius:10px;padding:7px 10px}
+.memory-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.memory-grid article{border:1px solid #d3ded6;overflow:hidden;border-radius:13px;background:#f5f7f0;padding-bottom:10px}
+.memory-grid article b,.memory-grid article small{display:block;text-align:center;padding:2px 4px}
+.memory-grid svg{display:block;width:100%;height:auto;aspect-ratio:980 / 462}
+.small-text{font-size:13px;margin-bottom:0}
+@media(max-width:600px){.garden-upgrade{align-items:stretch;flex-direction:column}.care-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.memory-grid{grid-template-columns:1fr}.care-controls .wrap{gap:5px}.care-controls button{font-size:13px;min-width:40px}.seed-grid,.care-plants{grid-template-columns:repeat(2,minmax(0,1fr))}}

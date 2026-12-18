@@ -1,6 +1,7 @@
 import {
   Scene,
   OrthographicCamera,
+  PerspectiveCamera,
   Mesh,
   MeshLambertMaterial,
   AmbientLight,
@@ -37,7 +38,14 @@ export function drawGarden(
   const zoom = Math.max(0.8, Math.min(1.5, view.zoom || 1));
   const list = plants.slice(0, 15);
   const key = JSON.stringify([
-    list.map(({ type, level, dry }) => [type, level, dry]),
+    list.map(({ type, level, dry, species, color, health }) => [
+      type,
+      level,
+      dry,
+      species,
+      color,
+      health,
+    ]),
     night,
     season,
     theme.leaves,
@@ -47,6 +55,13 @@ export function drawGarden(
     theme.icon,
     angle,
     zoom,
+    view.walk,
+    view.x,
+    view.z,
+    view.yaw,
+    view.decor,
+    view.focus,
+    view.care,
   ]);
   if (cached?.key === key) {
     slot.replaceWith(cached.sky.cloneNode(true));
@@ -54,7 +69,9 @@ export function drawGarden(
   }
   const [ground, top, horizon] = landscapes[season] || landscapes.spring;
   const scene = new Scene(),
-    camera = new OrthographicCamera(-7, 7, 3.3, -3.3, 0.1, 80);
+    camera = view.walk
+      ? new PerspectiveCamera(64, 980 / 462, 0.12, 80)
+      : new OrthographicCamera(-7, 7, 3.3, -3.3, 0.1, 80);
   camera.position.set(
     18 * Math.sin(angle + 0.28),
     8.8,
@@ -63,6 +80,13 @@ export function drawGarden(
   camera.zoom = zoom;
   camera.updateProjectionMatrix();
   camera.lookAt(0, 0.8, 0);
+  if (view.walk) {
+    const x = view.x || 0,
+      z = view.z ?? 3.4,
+      yaw = ((view.yaw || 0) * Math.PI) / 180;
+    camera.position.set(x, 1.35, z);
+    camera.lookAt(x + Math.sin(yaw) * 3, 0.85, z - Math.cos(yaw) * 3);
+  }
   const renderer = new SVGRenderer();
   renderer.setSize(980, 462);
   const sky = renderer.domElement;
@@ -117,24 +141,87 @@ export function drawGarden(
   path.position.y = -0.035;
   scene.add(path);
   // Small decorative pool, independent of achievement counts.
-  shape(scene, sphere, 0xc8b696, -4.56, 0.02, 0.1, 0.81, 0.12, 0.82);
-  shape(scene, sphere, 0x80b7c1, -4.56, 0.1, 0.1, 0.68, 0.05, 0.68);
-  const rim = new Mesh(
-    new TorusGeometry(0.69, 0.055, 6, 24),
-    new MeshLambertMaterial({ color: 0xf5e6cd }),
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.set(-4.56, 0.13, 0.1);
-  scene.add(rim);
-  // Ripples and subtle landscaping are independent of recorded dhikr.
-  for (const radius of [0.27, 0.47]) {
-    const ripple = new Mesh(
-      new RingGeometry(radius, radius + 0.022, 24),
-      new MeshLambertMaterial({ color: 0xd9ebe7, side: DoubleSide }),
+  if (view.decor?.pond !== false) {
+    shape(scene, sphere, 0xc8b696, -4.56, 0.02, 0.1, 0.81, 0.12, 0.82);
+    shape(scene, sphere, 0x80b7c1, -4.56, 0.1, 0.1, 0.68, 0.05, 0.68);
+    const rim = new Mesh(
+      new TorusGeometry(0.69, 0.055, 6, 24),
+      new MeshLambertMaterial({ color: 0xf5e6cd }),
     );
-    ripple.rotation.x = -Math.PI / 2;
-    ripple.position.set(-4.56, 0.151, 0.1);
-    scene.add(ripple);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(-4.56, 0.13, 0.1);
+    scene.add(rim);
+    // Ripples and subtle landscaping are independent of recorded dhikr.
+    for (const radius of [0.27, 0.47]) {
+      const ripple = new Mesh(
+        new RingGeometry(radius, radius + 0.022, 24),
+        new MeshLambertMaterial({ color: 0xd9ebe7, side: DoubleSide }),
+      );
+      ripple.rotation.x = -Math.PI / 2;
+      ripple.position.set(-4.56, 0.151, 0.1);
+      scene.add(ripple);
+    }
+  }
+  if (view.care && view.decor?.bench !== false) {
+    const bench = new Group();
+    bench.position.set(4.25, 0, 1.1);
+    scene.add(bench);
+    for (const z of [-0.27, 0.27])
+      shape(bench, stem, 0x725e49, 0, 0.2, z, 0.09, 0.4, 0.08);
+    for (let j = 0; j < 4; j++)
+      shape(
+        bench,
+        sphere,
+        0xb99b75,
+        0,
+        0.45,
+        -0.35 + j * 0.23,
+        0.63,
+        0.065,
+        0.12,
+      );
+  }
+  if (view.care && view.decor?.wildlife !== false) {
+    for (let i = 0; i < 3; i++) {
+      const x = 2.4 * Math.sin(i * 2.15),
+        z = 1.7 * Math.cos(i * 2.15);
+      const bird = new Group();
+      bird.position.set(x, 2.2 + i * 0.24, z);
+      scene.add(bird);
+      shape(bird, sphere, 0xeae4d5, 0, 0, 0, 0.13, 0.08, 0.16);
+      for (const sign of [-1, 1])
+        shape(
+          bird,
+          pebble,
+          0xf8f4e7,
+          sign * 0.16,
+          0.05,
+          0,
+          0.2,
+          0.035,
+          0.1,
+          sign * 0.45,
+        );
+    }
+    for (let i = 0; i < 4; i++) {
+      const fly = new Group();
+      fly.position.set(-2.9 + i * 1.8, 0.7 + (i % 2) * 0.2, 2.1);
+      scene.add(fly);
+      for (const sign of [-1, 1])
+        shape(
+          fly,
+          sphere,
+          [0xd8a36a, 0xa18cb4, 0xe4b2b1, 0xe8ca79][i],
+          sign * 0.07,
+          0.015,
+          0,
+          0.085,
+          0.025,
+          0.1,
+          sign * 0.3,
+        );
+      shape(fly, sphere, 0x574c39, 0, 0, 0, 0.025, 0.03, 0.1);
+    }
   }
   for (let i = 0; i < 14; i++) {
     const a = (2 * Math.PI * i) / 14;
@@ -204,7 +291,7 @@ export function drawGarden(
     );
   }
 
-  list.forEach(({ type, level, dry }, i) => {
+  list.forEach(({ type, level, dry, species, color, health }, i) => {
     const g = new Group();
     const row = Math.floor(i / 5),
       cols = Math.min(5, list.length - row * 5);
@@ -226,8 +313,21 @@ export function drawGarden(
       0.42,
     );
     shape(g, pebble, dry ? 0x9f9670 : 0x788052, 0, 0, 0, 0.51, 0.075, 0.39);
-    const h = 0.31 + level * (type === "palm" ? 0.6 : 0.48),
-      leaf = dry ? 0xaca16d : theme.leaves || "#6c936b";
+    const h = 0.31 + level * (type === "palm" ? 0.52 : 0.42),
+      leaf = dry
+        ? health < 40
+          ? 0x8d7853
+          : 0xaca16d
+        : theme.leaves || "#6c936b";
+    if (view.focus === i) {
+      const ring = new Mesh(
+        new RingGeometry(0.65, 0.69, 32),
+        new MeshLambertMaterial({ color: 0xe6bd79, side: DoubleSide }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.12;
+      g.add(ring);
+    }
     shape(g, stem, 0x846342, 0, h / 2, 0, 0.105, h, 0.105);
     const palm = type === "palm",
       rose = type === "flower";
@@ -284,7 +384,7 @@ export function drawGarden(
       const m = shape(
         g,
         palm ? crown : sphere,
-        rose && level > 1 && !dry ? theme.roses || "#db826d" : leaf,
+        rose && level > 1 && !dry ? color || theme.roses || "#db826d" : leaf,
         r * Math.cos(a),
         h + (j % 2) * r * 0.43,
         r * Math.sin(a),
@@ -296,7 +396,7 @@ export function drawGarden(
       m.rotation.order = "YXZ";
       m.rotation.y = -a;
     }
-    if (palm && level === 3)
+    if (palm && level >= 3)
       for (const side of [-1, 1])
         shape(
           g,
@@ -312,6 +412,38 @@ export function drawGarden(
         );
     if (rose && level >= 2)
       shape(g, sphere, 0xe3b866, 0, h + 0.085, 0, 0.13, 0.12, 0.13);
+    if (species === "orange" && level >= 3 && !dry) {
+      for (let j = 0; j < 5; j++) {
+        const a = j * 1.256;
+        shape(
+          g,
+          sphere,
+          0xe9a34b,
+          0.43 * Math.cos(a),
+          h + 0.05,
+          0.43 * Math.sin(a),
+          0.09,
+          0.09,
+          0.09,
+        );
+      }
+    }
+    if (species === "olive" && level >= 3 && !dry) {
+      for (let j = 0; j < 6; j++) {
+        const a = j * 1.047;
+        shape(
+          g,
+          sphere,
+          0x536743,
+          0.4 * Math.cos(a),
+          h + 0.12,
+          0.4 * Math.sin(a),
+          0.06,
+          0.085,
+          0.06,
+        );
+      }
+    }
     if (type === "tree" && level >= 2)
       shape(
         g,

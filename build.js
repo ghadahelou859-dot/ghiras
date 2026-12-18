@@ -19,6 +19,7 @@ const files = [
   "icons/192.png",
   "icons/512.png",
   "src/app.js",
+  "src/garden-ui.js",
   "src/cloud.js",
   "src/content.js",
   "src/style.css",
