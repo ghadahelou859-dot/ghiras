@@ -14,11 +14,20 @@ import {
   TorusGeometry,
   ConeGeometry,
   RingGeometry,
+  WebGLRenderer, Color, Fog, CanvasTexture, RepeatWrapping, BoxGeometry, PCFSoftShadowMap, SRGBColorSpace,
 } from "three";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 
 // Only retain the most recent geometry. No names, account IDs or counts.
-let cached;
+let cached, webgl,webglUnavailable=false;
+const textures={};
+function groundTexture(kind){
+ if(textures[kind])return textures[kind];
+ const c=document.createElement("canvas");c.width=c.height=256;const ctx=c.getContext("2d");let seed=12345;const rand=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);
+ ctx.fillStyle=kind==="stone"?"#d1c2a8":"#7e9563";ctx.fillRect(0,0,256,256);
+ for(let i=0;i<15000;i++){const v=rand();ctx.fillStyle=kind==="stone"?(v>.5?"#f0e5cd":"#988c78"):(v>.5?"#b4c38b":"#4d6949");ctx.globalAlpha=.18+rand()*.17;ctx.fillRect(rand()*256,rand()*256,1+rand()*4,1+rand()*3);}ctx.globalAlpha=1;
+ const t=new CanvasTexture(c);t.colorSpace=SRGBColorSpace;t.wrapS=t.wrapT=RepeatWrapping;t.repeat.set(kind==="stone"?2:6,kind==="stone"?2:6);return textures[kind]=t;
+}
 const landscapes = {
   spring: [0x90ae80, "#dceaf0", "#f6f3eb"],
   summer: [0xa3b862, "#c4e0e9", "#fff2c1"],
@@ -63,7 +72,10 @@ export function drawGarden(
     view.focus,
     view.care,
   ]);
-  if (cached?.key === key) {
+  let live=!!view.interactive;
+  if(live&&!webgl&&!webglUnavailable){try{webgl=new WebGLRenderer({antialias:true,alpha:false,powerPreference:"low-power"});webgl.setPixelRatio(Math.min(devicePixelRatio||1,1.5));webgl.shadowMap.enabled=true;webgl.shadowMap.type=PCFSoftShadowMap;}catch{live=false;webglUnavailable=true;}}
+  if(live&&!webgl)live=false;
+  if (!live && cached?.key === key) {
     slot.replaceWith(cached.sky.cloneNode(true));
     return;
   }
@@ -87,13 +99,15 @@ export function drawGarden(
     camera.position.set(x, 1.35, z);
     camera.lookAt(x + Math.sin(yaw) * 3, 0.85, z - Math.cos(yaw) * 3);
   }
-  const renderer = new SVGRenderer();
-  renderer.setSize(980, 462);
+  const renderer = live?webgl:new SVGRenderer();
+  if(live){scene.background=new Color(night?"#24384c":top);scene.fog=new Fog(night?"#24384c":top,14,45);}
+  renderer.setSize(live?Math.min(980,Math.max(360,slot.parentElement?.clientWidth||700)):980,live?Math.round(Math.min(980,Math.max(360,slot.parentElement?.clientWidth||700))*462/980):462);
   const sky = renderer.domElement;
   sky.setAttribute("role", "img");
   sky.setAttribute("aria-label", "حديقة غِراس ثلاثية الأبعاد");
   const light = new DirectionalLight(0xfff2d7, night ? 0.65 : 1.05);
   light.position.set(-5, 10, 4);
+  if(live){light.castShadow=true;light.shadow.mapSize.set(1024,1024);Object.assign(light.shadow.camera,{left:-8,right:8,top:7,bottom:-7,near:.5,far:25});light.shadow.normalBias=.025;}
   scene.add(light, new AmbientLight(night ? 0x929dd6 : 0xfffbee, 0.64));
   const pebble = new IcosahedronGeometry(1, 0),
     crown = new IcosahedronGeometry(1, 1),
@@ -102,11 +116,12 @@ export function drawGarden(
   function shape(parent, geo, color, x, y, z, w, h, d, angle = 0) {
     const mesh = new Mesh(
       geo,
-      new MeshLambertMaterial({ color, side: DoubleSide, flatShading: true }),
+      new MeshLambertMaterial({ color, side: DoubleSide, flatShading: !live }),
     );
     mesh.position.set(x, y, z);
     mesh.scale.set(w, h, d);
     mesh.rotation.z = angle;
+    if(live){mesh.castShadow=true;mesh.receiveShadow=true;}
     parent.add(mesh);
     return mesh;
   }
@@ -121,7 +136,7 @@ export function drawGarden(
     0.75,
     4.45,
   );
-  shape(
+  const groundMesh=shape(
     scene,
     new CylinderGeometry(1, 1, 1, 48),
     ground,
@@ -132,6 +147,7 @@ export function drawGarden(
     0.22,
     4.5,
   );
+  if(live){groundMesh.material.map=groundTexture("grass");groundMesh.material.color.setHex(0xcfd5b6);groundMesh.castShadow=false;}
   const path = new Mesh(
     new TorusGeometry(1, 0.055, 5, 48),
     new MeshLambertMaterial({ color: 0xe6d6ae }),
@@ -140,6 +156,16 @@ export function drawGarden(
   path.scale.set(5.4, 3.75, 1);
   path.position.y = -0.035;
   scene.add(path);
+  if(view.care){
+    // Pale, irregular limestone paving; shared geometry bounds draw calls.
+    const stoneGeo=new BoxGeometry(1,1,1,1,1,1);
+    for(let i=0;i<48;i++){
+      const t=i*2*Math.PI/48,mesh=shape(scene,stoneGeo,[0xe7d8bd,0xd7c5aa,0xf1e3cb][i%3],5.2*Math.cos(t),.006,3.55*Math.sin(t),.41,.055,.34);
+      mesh.rotation.y=-t+Math.PI/2;mesh.castShadow=false;
+      if(live)mesh.material.map=groundTexture("stone");
+    }
+    if(live)for(let i=0;i<9;i++){const z=3.55-i*.69;const stone=shape(scene,stoneGeo,i%2?0xe6d8c1:0xd9c9b0,0,.025,z,.56,.055,.63);stone.castShadow=false;stone.material.map=groundTexture("stone");}
+  }
   // Small decorative pool, independent of achievement counts.
   if (view.decor?.pond !== false) {
     shape(scene, sphere, 0xc8b696, -4.56, 0.02, 0.1, 0.81, 0.12, 0.82);
@@ -318,7 +344,7 @@ export function drawGarden(
         ? health < 40
           ? 0x8d7853
           : 0xaca16d
-        : theme.leaves || "#6c936b";
+        : species==="cherry"? "#d29eac":species==="goldPalm"?"#c1ab62":theme.leaves || "#6c936b";
     if (view.focus === i) {
       const ring = new Mesh(
         new RingGeometry(0.65, 0.69, 32),
@@ -461,8 +487,8 @@ export function drawGarden(
   sky.style.background = night
     ? "linear-gradient(#20374d,#77748c)"
     : `linear-gradient(${top},${horizon})`;
-  sky.removeAttribute("height");
-  sky.removeAttribute("width");
-  cached = { key, sky: sky.cloneNode(true) };
-  slot.replaceWith(sky);
+  if(!live){sky.removeAttribute("height");sky.removeAttribute("width");cached={key,sky:sky.cloneNode(true)};}
+  if(slot!==sky)slot.replaceWith(sky);
+  if(live){const geom=new Set(),mats=new Set();scene.traverse(o=>{if(o.geometry)geom.add(o.geometry);if(o.material)mats.add(o.material);});geom.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());}
+
 }

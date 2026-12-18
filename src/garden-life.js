@@ -1,3 +1,4 @@
+import {defaultPolicy,regularSpecies,rareSpecies,validOrDefault,plantRules,rulesFor} from "./reward-policy.js";
 // Personal garden cosmetics are deliberately separate from the immutable dhikr
 // ledger. All dates are civil days; no background timer or server fee needed.
 export const species = Object.freeze({
@@ -6,6 +7,9 @@ export const species = Object.freeze({
   orange: { name: "برتقال", icon: "🍊", shape: "tree", color: "#8cb76a" },
   rose: { name: "ورد", icon: "🌹", shape: "flower", color: "#c66d83" },
   jasmine: { name: "ياسمين", icon: "🌼", shape: "flower", color: "#f7edca" },
+  blueRose: {name:"ورد أزرق نادر",icon:"💠",shape:"flower",color:"#718fc4"},
+  cherry: {name:"كرز مزهر نادر",icon:"🌸",shape:"tree",color:"#d19cae"},
+  goldPalm: {name:"نخلة ذهبية نادرة",icon:"🌴",shape:"palm",color:"#c4ad65"},
   lavender: { name: "خزامى", icon: "🪻", shape: "flower", color: "#9b86b6" },
 });
 export const stages = ["بذرة", "برعم", "غرسة", "نامية", "مزهرة / مثمرة"];
@@ -19,20 +23,13 @@ const validDate = (v) =>
   Number.isFinite(toDay(v));
 const nonnegative = (x) => Math.max(0, Math.floor(Number(x) || 0));
 const cap = 48;
-export function createGarden(date) {
+export function createGarden(date, policy = defaultPolicy) {
   return {
     version: 1,
     started: date,
     plots: 1,
     plants: [],
-    seeds: {
-      olive: 2,
-      palm: 1,
-      orange: 1,
-      rose: 1,
-      jasmine: 1,
-      lavender: 1,
-    },
+    seeds: Object.fromEntries([...regularSpecies,...rareSpecies].map((k,i)=>[k,validOrDefault(policy).starterSeeds[i]||0])),
     earned: {},
     vacations: [],
     decor: { pond: true, bench: true, wildlife: true },
@@ -55,7 +52,7 @@ export function dailyActivity(records = {}, extras = {}) {
   for (const [d, x] of Object.entries(extras)) {
     if (validDate(d))
       result[d] =
-        (result[d] || 0) + nonnegative(x?.qty) + nonnegative(x?.others);
+        (result[d] || 0) + nonnegative(x?.qty) + nonnegative(x?.others) + nonnegative(x?.manual) + nonnegative(x?.manualOthers);
   }
   return result;
 }
@@ -73,9 +70,10 @@ function protectedDays(g, begin, end) {
 // Evaluate each interval in chronological order: a new day of dhikr cannot
 // retroactively resurrect a plant already lost after thirty inactivity days.
 export function plantHealth(g, p, activity, date) {
+  const rules=rulesFor(p),[thirst,wilt,critical,loss]=rules.decay;
   if (p.lostOn)
     return {
-      inactive: 30,
+      inactive: loss,
       lostOn: p.lostOn,
       level: p.lossLevel || 0,
       health: 0,
@@ -101,7 +99,7 @@ export function plantHealth(g, p, activity, date) {
       hi = b;
     while (lo < hi) {
       let mid = Math.floor((lo + hi) / 2);
-      if (countGap(a, mid) >= 30) hi = mid;
+      if (countGap(a, mid) >= loss) hi = mid;
       else lo = mid + 1;
     }
     return dateAt(lo);
@@ -109,7 +107,7 @@ export function plantHealth(g, p, activity, date) {
   for (const next of points) {
     if (next <= last) continue;
     // The active day is not an inactivity day.
-    if (countGap(last, next - 1) >= 30) {
+    if (countGap(last, next - 1) >= loss) {
       lostOn = findLoss(last, next - 1);
       break;
     }
@@ -117,7 +115,7 @@ export function plantHealth(g, p, activity, date) {
   }
   if (!lostOn) {
     inactivity = countGap(last, end);
-    if (inactivity >= 30) lostOn = findLoss(last, end);
+    if (inactivity >= loss) lostOn = findLoss(last, end);
   }
   const limit = lostOn || date;
   let count = 0;
@@ -125,36 +123,28 @@ export function plantHealth(g, p, activity, date) {
     if (d >= p.planted && d <= limit)
       count += Math.max(0, n - (d === p.planted ? p.baseline : 0));
   }
-  const growth = count + Math.max(0, p.fertilizer || 0) * 10;
-  const level =
-    growth >= 200
-      ? 4
-      : growth >= 80
-        ? 3
-        : growth >= 30
-          ? 2
-          : growth >= 10
-            ? 1
-            : 0;
+  const growth = count + Math.max(0,p.fertilizer||0)*rules.fertilizerBoost;
+  let level=0;
+  for(let i=0;i<4;i++) if(growth>=rules.growAt[i]&&toDay(limit)-toDay(p.planted)>=rules.growDays[i]) level=i+1;
   return {
-    inactive: lostOn ? 30 : inactivity,
+    inactive: lostOn ? loss : inactivity,
     lostOn,
     level,
     growth,
-    health: lostOn ? 0 : Math.max(0, 100 - Math.max(0, inactivity - 1) * 3.4),
+    health: lostOn ? 0 : Math.max(0, 100 - Math.max(0, inactivity - thirst + 1) * (100/Math.max(1,loss-thirst+1))),
     status: lostOn
       ? "lost"
-      : inactivity >= 21
+      : inactivity >= critical
         ? "critical"
-        : inactivity >= 7
+        : inactivity >= wilt
           ? "wilting"
-          : inactivity >= 2
+          : inactivity >= thirst
             ? "thirsty"
             : "healthy",
   };
 }
 export const activePlants = (g) => g.plants.filter((p) => !p.lostOn);
-export function reconcile(g, activity, date, goalDone = false) {
+export function reconcile(g, activity, date, goalDone = false, policy=defaultPolicy) {
   if (!validDate(date) || date < g.started) return false;
   let changed = false;
   for (const p of activePlants(g)) {
@@ -169,18 +159,18 @@ export function reconcile(g, activity, date, goalDone = false) {
   if (goalDone && !g.earned[date]) {
     g.earned[date] = true;
     // Alternating seed types, never more than once per completed day.
-    const varieties = Object.keys(species);
+    const varieties = regularSpecies;
     const seed =
       varieties[
         ((toDay(date) % varieties.length) + varieties.length) % varieties.length
       ];
-    g.seeds[seed] = nonnegative(g.seeds[seed]) + 1;
+    g.seeds[seed] = nonnegative(g.seeds[seed]) + validOrDefault(policy).dailySeeds;
     changed = true;
   }
   if (changed) g.revision++;
   return changed;
 }
-export function plant(g, kind, activity, date, id) {
+export function plant(g, kind, activity, date, id, policy=defaultPolicy) {
   if (
     !species[kind] ||
     !g.seeds[kind] ||
@@ -198,6 +188,7 @@ export function plant(g, kind, activity, date, id) {
     baseline: activity[date] || 0,
     watered: null,
     fertilizer: 0,
+    rules:plantRules(policy),
   });
   g.history.push({ day: date, type: "planted", species: kind });
   g.revision++;
@@ -206,7 +197,7 @@ export function plant(g, kind, activity, date, id) {
 export function act(g, id, action, activity, date, goalDone = false) {
   const p = g.plants.find((x) => x.id === id);
   if (!p || p.lostOn || !validDate(date) || date < p.planted) return false;
-  const h = plantHealth(g, p, activity, date);
+  const h = plantHealth(g, p, activity, date), rules=rulesFor(p);
   if (h.lostOn || !(activity[date] > 0)) return false;
   if (action === "water" && p.watered !== date) p.watered = date;
   else if (action === "fertilize" && goalDone && p.fertilized !== date) {
@@ -217,13 +208,13 @@ export function act(g, id, action, activity, date, goalDone = false) {
     goalDone &&
     h.level === 4 &&
     p.harvested !== date &&
-    (!p.harvested || toDay(date) - toDay(p.harvested) >= 7)
+    (!p.harvested || toDay(date) - toDay(p.harvested) >= rules.harvestInterval)
   ) {
     p.harvested = date;
-    g.seeds[p.species] = nonnegative(g.seeds[p.species]) + 1;
+    g.seeds[p.species] = nonnegative(g.seeds[p.species]) + rules.harvestSeeds;
   } else if (
     action === "rescue" &&
-    plantHealth(g, p, activity, plus(date, -1)).inactive >= 7 &&
+    plantHealth(g, p, activity, plus(date, -1)).inactive >= rules.decay[1] &&
     p.rescued !== date
   ) {
     p.rescued = date;
@@ -232,29 +223,31 @@ export function act(g, id, action, activity, date, goalDone = false) {
   g.revision++;
   return true;
 }
-export function vacation(g, date, length) {
+export function vacation(g, date, length, policy=defaultPolicy) {
+  const cfg=validOrDefault(policy);
   const days = Number(length);
   if (
     !validDate(date) ||
     date < g.started ||
     !Number.isInteger(days) ||
     days < 1 ||
-    days > 14 ||
-    g.vacations.some((v) => toDay(v.start) > toDay(date) - 30)
+    days > cfg.vacationDays ||
+    g.vacations.some((v) => toDay(v.start) > toDay(date) - cfg.vacationCooldown)
   )
     return false;
   g.vacations.push({ start: date, end: plus(date, days - 1) });
   g.revision++;
   return true;
 }
-export function expand(g) {
+export function expand(g, policy=defaultPolicy) {
+  const cost=validOrDefault(policy).expansionCost;
   if (
     g.plots >= 8 ||
-    Object.values(g.seeds).reduce((n, v) => n + nonnegative(v), 0) < 3
+    regularSpecies.reduce((n,k)=>n+nonnegative(g.seeds[k]),0)<cost
   )
     return false;
-  let remaining = 3;
-  for (const k of Object.keys(species)) {
+  let remaining = cost;
+  for (const k of regularSpecies) {
     const qty = Math.min(remaining, nonnegative(g.seeds[k]));
     g.seeds[k] -= qty;
     remaining -= qty;
@@ -279,7 +272,7 @@ export function scenePlants(g, activity, date) {
         n: 1,
         type: species[p.species].shape,
         color: species[p.species].color,
-        dry: h.inactive >= 2,
+        dry: h.inactive >= rulesFor(p).decay[0],
       };
     })
     .filter((p) => !p.lostOn);
@@ -344,9 +337,9 @@ export function warningSchedule(g, activity, date) {
   for (const p of activePlants(g)) {
     const now = plantHealth(g, p, activity, date);
     if (now.lostOn) continue;
-    for (const threshold of warningDays) {
+    for (const threshold of rulesFor(p).warnings) {
       if (now.inactive >= threshold) continue;
-      for (let i = 1; i <= 60; i++) {
+      for (let i = 1; i <= rulesFor(p).decay[3]+365; i++) {
         const next = plus(date, i),
           h = plantHealth(g, p, activity, next);
         if (h.inactive >= threshold) {

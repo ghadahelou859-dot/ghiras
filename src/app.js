@@ -224,7 +224,7 @@ function aggregate(filter = () => true) {
     if (v.some((r) => total(r) > 0)) a.days++;
   }
   for (const [k, x] of Object.entries(s.extraDays || {}))
-    if (filter(k)) a.inside += extraTotal(x);
+    if (filter(k)) { a.inside += (x.qty||0)+(x.others||0); a.manual += (x.manual||0)+(x.manualOthers||0); }
   return a;
 }
 function streak(k = today(), complete = false) {
@@ -370,7 +370,7 @@ function go(p) {
   render();
   window.scrollTo(0, 0);
 }
-const extraTotal = (x) => (x ? x.qty + x.others : 0);
+const extraTotal = (x) => x ? (x.qty||0)+(x.others||0)+(x.manual||0)+(x.manualOthers||0) : 0;
 function guestExtra(k) {
   const pool =
     s.extraLibrary ??
@@ -390,10 +390,11 @@ function guestExtra(k) {
   const seen = new Set(
     past.filter((x) => x.cycle === cycle).map((x) => x.item),
   );
-  let choice = pool.find((x) => !seen.has(x.id));
+  const remaining=pool.filter(x=>!seen.has(x.id));
+  let choice=remaining[Math.floor(Math.random()*remaining.length)];
   if (!choice) {
     cycle++;
-    choice = pool[0];
+    choice = pool[Math.floor(Math.random()*pool.length)];
   }
   s.extraDays[k] = {
     day: k,
@@ -403,6 +404,7 @@ function guestExtra(k) {
     cycle,
     qty: 0,
     others: 0,
+    manual:0, manualOthers:0,
     revision: 0,
   };
 }
@@ -417,7 +419,25 @@ function extraTap(k, delta) {
     schedule();
   }
   save();
+  updateGardenLife();
   showExtra();
+}
+function changeExtraManual(k,amount,set=false){
+  const x=s.extraDays?.[k];
+  if(!x||k>today()||(!set&&k!==today())) return toast("انتهى يوم هذا الذكر.");
+  if(!Number.isSafeInteger(amount)||amount<0||(!set&&amount===0)) return toast("أدخلي عددًا صحيحًا.");
+  const next=set?amount:(x.manual||0)+amount;
+  if(!Number.isSafeInteger(next)||!Number.isSafeInteger(next+(x.qty||0)+(x.others||0)+(x.manualOthers||0))) return toast("العدد أكبر من دقة التخزين.");
+  if(next===(x.manual||0)) return;
+  x.manual=next;x.revision++;
+  if(account){x.pending=true;schedule();}
+  save();updateGardenLife();render();
+  toast(set?"تم تصحيح العدد اليدوي":"تم حفظ الذكر الشخصي");
+}
+function extraManualDialog(k,correct=false){
+  const x=s.extraDays?.[k];if(!x)return;
+  modal(`<form id="extraManualForm"><h2>${correct?"تصحيح الإدخال اليدوي":"إدخال ذكر إضافي"}</h2><p>${esc(x.text)}</p><p>للحديقة الشخصية فقط. ${correct?"صحّحي مجموع إدخالات هذا الجهاز دون تغيير المسبحة أو أعداد الأجهزة الأخرى.":""}</p><label>العدد<input name="amount" inputmode="numeric" type="number" step="1" min="${correct?0:1}" required value="${correct?(x.manual||0):""}"></label><div class="actions"><button class="primary">حفظ</button><button type="button" onclick="closeModal()">إلغاء</button></div></form>`);
+  $("extraManualForm").onsubmit=e=>{e.preventDefault(); const n=Number(e.target.amount.value); if(!Number.isSafeInteger(n)||n<0||(!correct&&!n))return toast("أدخلي عددًا صحيحًا.");closeModal();changeExtraManual(k,n,correct);};
 }
 function showExtra() {
   const k = today();
@@ -433,7 +453,7 @@ function showExtra() {
           list
             .map((d) => {
               const r = s.extraDays[d];
-              return `<p><time>${d}</time> · ${esc(r.text)} <b>${fmt(extraTotal(r))} / ${fmt(r.goal)}</b></p>`;
+              return `<p><time>${d}</time> · ${esc(r.text)} <b>${fmt(extraTotal(r))} / ${fmt(r.goal)}</b> <button class="ghost" onclick="extraManualDialog('${d}',true)">تصحيح اليدوي</button></p>`;
             })
             .join("") +
           "</section>",
@@ -460,8 +480,9 @@ function showExtra() {
   const el = $("extra");
   if (!el.firstChild) {
     el.innerHTML = `<div class="eyebrow">غِراس إضافية · حتى منتصف الليل</div><h2>${esc(x.text)}</h2><p class="muted">ذكر اختياري لهدف شخصي، لا يؤثر في استمراريتك.</p>
- <p id="extraProgress" aria-live="polite"></p><div class="actions"><button class="primary" onclick="extraTap('${k}',1)">تسجيل ذكر إضافي</button><button id="extraUndo" class="ghost" onclick="extraTap('${k}',-1)">تراجع على هذا الجهاز</button><button onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "إخفاء العدد"}</button></div>`;
+ <p id="extraProgress" aria-live="polite"></p><div class="actions"><button class="primary" onclick="extraTap('${k}',1)">تسجيل ذكر إضافي</button><button id="extraUndo" class="ghost" onclick="extraTap('${k}',-1)">تراجع على هذا الجهاز</button><button onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "إخفاء العدد"}</button></div><p id="extraBreakdown" class="muted"></p><div class="extra-quick" aria-label="إضافة سريعة شخصية">${[33,100,500,1000].map(n=>`<button onclick="changeExtraManual('${k}',${n})">+${fmt(n)}</button>`).join("")}</div><div class="actions"><button onclick="extraManualDialog('${k}')">إدخال يدوي</button><button onclick="extraManualDialog('${k}',true)">تصحيح اليدوي</button><button onclick="go('treasures')">كنوز غِراسي</button></div><p class="muted">الإضافات السريعة واليدوية شخصية فقط. استمري دون هدف إلزامي حتى منتصف الليل.</p>`;
   }
+  $("extraBreakdown").textContent=s.quiet?"":"المسبحة: "+fmt((x.qty||0)+(x.others||0))+" · يدوي: "+fmt((x.manual||0)+(x.manualOthers||0));
   $("extraProgress").textContent = s.quiet
     ? ""
     : fmt(count) + " من " + fmt(x.goal) + (count >= x.goal ? " · تمّ 🌱" : "");
@@ -491,7 +512,7 @@ midnight();
 function render() {
   displayedDay = today();
   updateGardenLife();
-  let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",memories:"حديقة الذكريات"}[page] || "الإعدادات");
+  let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",memories:"حديقة الذكريات",treasures:"كنوز غِراسي"}[page] || "الإعدادات");
   $("heading").textContent = title;
   $("date").textContent = (s.offset ? "محاكاة اليوم • " : "") + today();
   $("nav").innerHTML = pages
@@ -502,7 +523,7 @@ function render() {
     )
     .join("");
   $("view").innerHTML = (
-    { home, adhkar, community, library, history, admin, settings, care: carePage, memories: memoriesPage }[page] || home
+    { home, adhkar, community, library, history, admin, settings, care: carePage, memories: memoriesPage, treasures: treasuresPage }[page] || home
   )();
   showExtra();
   save();
@@ -658,7 +679,7 @@ function home() {
     d = daily(today()),
     p = plants(),
     dry = p.filter((x) => x.dry).length;
-  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="eyebrow">رحلتك اليومية</div><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [p.reduce((n, x) => n + x.n, 0), "غِراس رمزي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<button onclick="go('adhkar')">ابدأ الذكر</button> <button onclick="go('community')">حديقتنا الجماعية</button></div>${gardenRiskBanner()}<section class="card garden-upgrade"><div><h2>حديقة غِراس التفاعلية</h2><p>ازرعي بذورك، تجوّلي واعتني بها، وتابعي ذكريات نموها.</p></div><button class="primary" onclick="go('care')">دخول حديقة العناية</button></section><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div>`;
+  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="eyebrow">رحلتك اليومية</div><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [p.reduce((n, x) => n + x.n, 0), "غِراس رمزي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<button onclick="go('adhkar')">ابدأ الذكر</button> <button onclick="go('community')">حديقتنا الجماعية</button></div>${gardenRiskBanner()}<section class="card garden-upgrade"><div><h2>حديقة غِراس التفاعلية</h2><p>ازرعي بذورك، تجوّلي واعتني بها، وتابعي ذكريات نموها.</p></div><button class="primary" onclick="go('care')">دخول حديقة العناية</button><button onclick="go('treasures')">كنوز غِراسي</button></section><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div>`;
 }
 function adhkar() {
   let d = daily(today());

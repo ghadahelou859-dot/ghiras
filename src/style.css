@@ -786,3 +786,10 @@ small,
 .memory-grid svg{display:block;width:100%;height:auto;aspect-ratio:980 / 462}
 .small-text{font-size:13px;margin-bottom:0}
 @media(max-width:600px){.garden-upgrade{align-items:stretch;flex-direction:column}.care-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.memory-grid{grid-template-columns:1fr}.care-controls .wrap{gap:5px}.care-controls button{font-size:13px;min-width:40px}.seed-grid,.care-plants{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.extra-quick,.reward-grid,.admin-numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin:12px 0}
+.extra-quick button{min-height:48px;background:#dceaf0;color:#426b80;font-weight:700}
+.reward-tile{border:1px solid #ccd9d0;border-radius:16px;padding:14px;min-width:0;background:rgba(143,174,155,.09)}
+.reward-tile h3{margin:0;font-size:1rem}.reward-tile button{width:100%}
+.reward-total{display:flex;flex-direction:column;align-items:center;padding:16px}.reward-total b{font-size:2.5rem;color:#426b80}
+#rewardAdmin fieldset{border:1px solid #d6ded5;border-radius:12px;margin:12px 0;min-width:0}#rewardAdmin input{width:100%;min-width:0}
+.care-scene canvas{display:block;width:100%!important;height:auto!important;aspect-ratio:980/462;touch-action:pan-y}
