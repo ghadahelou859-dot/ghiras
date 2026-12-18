@@ -28,7 +28,11 @@ function switchUser(id) {
   period = "all";
   $("modal").replaceChildren();
   $("toast").hidden = true;
-  s = JSON.parse(localStorage.getItem(storageKey())) || fresh();
+  try {
+    s = JSON.parse(localStorage.getItem(storageKey())) || fresh();
+  } catch {
+    s = fresh();
+  }
   if (id && !s.cloud) {
     s = fresh();
     Object.assign(s, {
@@ -67,19 +71,54 @@ function accountDialog() {
   modal(`<form id="auth"><h2>حساب غِراس</h2><p>ستبقى حديقة الضيف مستقلة على الجهاز.</p>
  <label>البريد الإلكتروني<input dir="ltr" name="email" required type="email" autocomplete="email"></label>
  <label>كلمة المرور<input dir="ltr" name="password" type="password" minlength="8" required autocomplete="current-password"></label>
- <button>دخول</button><button value="join">حساب جديد</button><button type="button" onclick="closeModal()">إلغاء</button><p role="alert"></p></form>`);
+ <button>دخول</button><button value="join">حساب جديد</button><button type="button" onclick="closeModal()">إلغاء</button><button type="button" class="ghost" id="connectionCheck">فحص الاتصال</button><p role="status" id="connectionResult"></p><p role="alert"></p></form>`);
+  $("connectionCheck").onclick = async (e) => {
+    const button = e.currentTarget,
+      result = $("connectionResult");
+    button.disabled = true;
+    result.textContent = "جاري فحص قاعدة البيانات…";
+    try {
+      result.textContent = (await Ghiras.connectionCheck())
+        ? "الاتصال بقاعدة غِراس يعمل."
+        : "تعذّر التحقق من الاتصال. جرّب مجددًا.";
+    } catch {
+      result.textContent =
+        "تعذّر الاتصال ضمن المهلة. تحقق من الشبكة وأعد المحاولة.";
+    } finally {
+      button.disabled = false;
+    }
+  };
   $("auth").onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target,
       creds = Object.fromEntries(new FormData(f));
-    const { error, data: result } = await (e.submitter.value === "join"
-      ? db.auth.signUp(creds)
-      : db.auth.signInWithPassword(creds));
-    f.querySelector("[role=alert]").textContent = error
-      ? "تعذرت العملية. تحقق من الاتصال والبيانات."
-      : !result.session
-        ? "راجع بريدك لتأكيد الحساب."
-        : "";
+    const buttons = [
+        ...f.querySelectorAll('button[type="submit"],button:not([type])'),
+      ],
+      alert = f.querySelector("[role=alert]");
+    buttons.forEach((b) => (b.disabled = true));
+    alert.textContent = "جاري التحقق…";
+    try {
+      const joining = e.submitter?.value === "join";
+      const redirect =
+        location.protocol === "https:"
+          ? location.origin + location.pathname
+          : undefined;
+      const { error, data: result } = await (joining
+        ? db.auth.signUp({ ...creds, options: { emailRedirectTo: redirect } })
+        : db.auth.signInWithPassword(creds));
+      alert.textContent = error
+        ? error.code === "email_not_confirmed"
+          ? "أكّد حسابك من رسالة البريد ثم سجّل الدخول."
+          : "تعذرت العملية. تحقق من الاتصال والبيانات."
+        : !result.session
+          ? "راجعي بريدك (بما فيه الرسائل غير المرغوبة) لتأكيد الحساب، ثم عودي إلى غِراس وسجّلي الدخول."
+          : "";
+    } catch {
+      alert.textContent = "تعذرت العملية. تحقق من الشبكة وأعد المحاولة.";
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
   };
 }
 function schedule() {

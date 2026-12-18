@@ -25,7 +25,9 @@ def api(route):
     name = req.url.split('?')[0].split('/')[-1]
     requests.append(name)
     body = req.post_data_json if req.post_data else {}
-    if name == 'token':
+    if name == 'settings':
+        result = {'external': {'email': True}}
+    elif name == 'token':
         result = dict(access_token="test-only", token_type="bearer", refresh_token="dummy",
                       expires_in=3600, expires_at=int(time.time())+3600, user=dict(id=owner))
     elif name == 'ghiras_plans':
@@ -81,6 +83,8 @@ with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(S
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(f'http://127.0.0.1:{server.server_port}/')
         page.click('#account')
+        page.click('#connectionCheck')
+        page.get_by_text('الاتصال بقاعدة غِراس يعمل.',exact=True).wait_for()
         page.fill('[name=email]','test@example.invalid')
         page.fill('[name=password]','test-only-password')
         page.locator('#auth button').first.click()

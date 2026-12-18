@@ -44,6 +44,10 @@ def check(browser, url, width):
     page.get_by_role("button",name="تدوير يمين").click()
     assert page.evaluate("gardenViews.home.angle===30")
     assert page.locator(".garden svg").inner_html()!=first_scene
+    scene=page.locator(".garden > svg")
+    scene.dispatch_event("pointerdown",{"pointerId":1,"isPrimary":True,"button":0,"clientX":20,"clientY":40})
+    scene.dispatch_event("pointerup",{"pointerId":1,"isPrimary":True,"button":0,"clientX":90,"clientY":42})
+    assert page.evaluate("gardenViews.home.angle===60")
     page.get_by_role("button",name="تكبير الحديقة").click()
     assert page.evaluate("gardenViews.home.zoom>1")
     page.get_by_text("إعادة العرض",exact=True).click()

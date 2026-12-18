@@ -352,6 +352,24 @@ await exec("update ghiras_preferences set analytics_opt_in=false");
 await login(admin);
 assert.equal((await value("select ghiras_report()")).individuals.length, 0);
 console.log("Consent-based private admin summaries and revocation passed");
+await exec("reset role");
+await exec(readFileSync("supabase/migrations/202612180002_api_hardening.sql","utf8"));
+assert.deepEqual((await db.query(readFileSync("supabase/check-after-hardening.sql","utf8"))).rows, []);
+await exec("set role anon");
+assert.equal(typeof (await value("select ghiras_totals()")).total,"number");
+await assert.rejects(exec("select ghiras_submit('[]')"),/permission denied/);
+await login(a);
+await exec("update ghiras_preferences set community_opt_in=true,analytics_opt_in=true");
+await send(event({analytics:true}));
+await assert.rejects(exec("select ghiras_report()"),/permission denied|insufficient_privilege/);
+await login(b);
+assert.equal(await count("events"),0);
+await assert.rejects(send(event()),/invalid plan/);
+await login(admin);
+assert.equal((await value("select ghiras_report()")).individuals.length,1);
+assert.ok(await count("themes")>=1);
+await exec("reset role");
+console.log("Private elevated helper, invoker RPC, published and admin policy checks passed");
 await db.close();
 console.log(
   "RLS, consent, retries, reversal, administration and theme schedule passed",

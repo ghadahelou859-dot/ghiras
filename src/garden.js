@@ -12,14 +12,15 @@ import {
   SphereGeometry,
   TorusGeometry,
   ConeGeometry,
+  RingGeometry,
 } from "three";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 
 // Only retain the most recent geometry. No names, account IDs or counts.
 let cached;
 const landscapes = {
-  spring: [0x8da56a, "#cee4dc", "#faf3d6"],
-  summer: [0xa3b862, "#addceb", "#fff2c1"],
+  spring: [0x90ae80, "#dceaf0", "#f6f3eb"],
+  summer: [0xa3b862, "#c4e0e9", "#fff2c1"],
   autumn: [0xbe915b, "#f1d2b5", "#fff1d8"],
   winter: [0x819d8e, "#c4d6e6", "#f8f8ef"],
 };
@@ -67,7 +68,7 @@ export function drawGarden(
   const sky = renderer.domElement;
   sky.setAttribute("role", "img");
   sky.setAttribute("aria-label", "حديقة غِراس ثلاثية الأبعاد");
-  const light = new DirectionalLight(0xfff2d7, 1.05);
+  const light = new DirectionalLight(0xfff2d7, night ? 0.65 : 1.05);
   light.position.set(-5, 10, 4);
   scene.add(light, new AmbientLight(night ? 0x929dd6 : 0xfffbee, 0.64));
   const pebble = new IcosahedronGeometry(1, 0),
@@ -125,6 +126,50 @@ export function drawGarden(
   rim.rotation.x = Math.PI / 2;
   rim.position.set(-4.56, 0.13, 0.1);
   scene.add(rim);
+  // Ripples and subtle landscaping are independent of recorded dhikr.
+  for (const radius of [0.27, 0.47]) {
+    const ripple = new Mesh(
+      new RingGeometry(radius, radius + 0.022, 24),
+      new MeshLambertMaterial({ color: 0xd9ebe7, side: DoubleSide }),
+    );
+    ripple.rotation.x = -Math.PI / 2;
+    ripple.position.set(-4.56, 0.151, 0.1);
+    scene.add(ripple);
+  }
+  for (let i = 0; i < 14; i++) {
+    const a = (2 * Math.PI * i) / 14;
+    const x = 4.85 * Math.cos(a),
+      z = 3.2 * Math.sin(a);
+    if (x < -3.8 && Math.abs(z) < 1.0) continue;
+    const mat = i % 3 === 0 ? 0xe7cf9d : 0x738e66;
+    shape(scene, crown, mat, x, 0.12, z, 0.19, 0.17, 0.17);
+    if (i % 3 === 0)
+      shape(
+        scene,
+        sphere,
+        theme.roses || "#db826d",
+        x,
+        0.28,
+        z,
+        0.085,
+        0.075,
+        0.085,
+      );
+  }
+  // Pebble stepping stones connect the path and the planting beds.
+  for (let i = 0; i < 5; i++)
+    shape(
+      scene,
+      pebble,
+      0xd8c8aa,
+      0.2 * Math.sin(i),
+      -0.035,
+      3.25 - i * 0.33,
+      0.38,
+      0.065,
+      0.2,
+    );
+
   if (theme.icon === "🌙") {
     for (const side of [-1, 1]) {
       const x = side * 4.65,
@@ -169,8 +214,19 @@ export function drawGarden(
       row * 1.7 - Math.floor((list.length - 1) / 5) * 0.85,
     );
     scene.add(g);
-    shape(g, pebble, 0x788052, 0, 0, 0, 0.65, 0.09, 0.47);
-    const h = 0.31 + level * 0.53,
+    shape(
+      g,
+      sphere,
+      dry ? 0x9a8f62 : 0x719269,
+      0.13,
+      -0.035,
+      0.1,
+      0.65,
+      0.025,
+      0.42,
+    );
+    shape(g, pebble, dry ? 0x9f9670 : 0x788052, 0, 0, 0, 0.51, 0.075, 0.39);
+    const h = 0.31 + level * (type === "palm" ? 0.6 : 0.48),
       leaf = dry ? 0xaca16d : theme.leaves || "#6c936b";
     shape(g, stem, 0x846342, 0, h / 2, 0, 0.105, h, 0.105);
     const palm = type === "palm",
@@ -221,7 +277,7 @@ export function drawGarden(
         );
       return;
     }
-    const petals = rose && theme.bloom === "مزدوجة" ? 10 : palm ? 7 : 5;
+    const petals = rose && theme.bloom === "مزدوجة" ? 10 : palm ? 9 : 5;
     for (let j = 0; j < petals; j++) {
       const a = (j * 2 * Math.PI) / petals,
         r = level === 0 ? 0.17 : palm ? 0.46 : rose ? 0.19 : 0.32;

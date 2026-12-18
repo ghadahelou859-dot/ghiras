@@ -725,3 +725,31 @@ small,
   padding: 10px;
   margin: 6px 0;
 }
+
+/* Preserve the approved Ghiras brand mark, without altering its artwork. */
+.brand-logo {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  border-radius: 15px;
+  flex-shrink: 0;
+}
+.garden > svg {
+  touch-action: pan-y;
+  cursor: grab;
+}
+.garden > svg:active {
+  cursor: grabbing;
+}
+.garden-tools button {
+  min-height: 42px;
+}
+.garden-paging button {
+  min-height: 40px;
+}
+@media (max-width: 720px) {
+  .brand-logo {
+    width: 48px;
+    height: 48px;
+  }
+}

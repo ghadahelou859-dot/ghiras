@@ -596,6 +596,25 @@ function renderGarden() {
   } catch {
     /* Retain the previous lightweight scene. */
   }
+  const scene = card.querySelector(":scope > svg");
+  // Release-to-rotate: horizontal swipes don't start a costly animation loop,
+  // and vertical page scrolling remains available on a phone.
+  let pointer;
+  scene.onpointerdown = (e) => {
+    if (e.isPrimary && e.button === 0)
+      pointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  scene.onpointercancel = () => {
+    pointer = null;
+  };
+  scene.onpointerup = (e) => {
+    if (!pointer || pointer.id !== e.pointerId) return;
+    const dx = e.clientX - pointer.x,
+      dy = e.clientY - pointer.y;
+    pointer = null;
+    if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.3)
+      gardenAdjust("angle", dx > 0 ? 30 : -30);
+  };
   let controls = card.querySelector(".garden-controls");
   if (!controls) {
     controls = document.createElement("div");
