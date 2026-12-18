@@ -9,6 +9,7 @@ import json
 import time
 import uuid
 import subprocess
+from urllib.parse import urlparse, parse_qs
 from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright
 
@@ -18,6 +19,9 @@ admin = False
 requests = []
 subtotals = {}
 theme_rows = []
+garden_rows = []
+auth_calls = []
+AUTH_REDIRECT = "https://ghiras-private-beta.ghadahelou859.chatgpt.site/"
 
 
 def api(route):
@@ -27,6 +31,14 @@ def api(route):
     body = req.post_data_json if req.post_data else {}
     if name == 'settings':
         result = {'external': {'email': True}}
+    elif name in ('signup','resend','recover'):
+        query = parse_qs(urlparse(req.url).query)
+        assert query.get('redirect_to') == [AUTH_REDIRECT], (name,query)
+        auth_calls.append(name)
+        if name == 'signup':
+            result = dict(id=owner, aud="authenticated", email="test@example.invalid", identities=[dict(id=owner)])
+        else:
+            result = {}
     elif name == 'token':
         result = dict(access_token="test-only", token_type="bearer", refresh_token="dummy",
                       expires_in=3600, expires_at=int(time.time())+3600, user=dict(id=owner))
@@ -54,6 +66,10 @@ def api(route):
         if body:
             prefs[:] = [body]
         result = prefs
+    elif name == 'ghiras_garden_care':
+        if body:
+            garden_rows[:] = [dict(user_id=owner, **{k:v for k,v in body.items() if k != 'user_id'})]
+        result = garden_rows
     elif name == 'ghiras_themes':
         result = theme_rows
     elif name == 'ghiras_is_admin':
@@ -85,12 +101,36 @@ with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(S
         page.click('#account')
         page.click('#connectionCheck')
         page.get_by_text('الاتصال بقاعدة غِراس يعمل.',exact=True).wait_for()
+        page.click('#authChange')
+        page.click('#auth button[type=submit]')
+        page.get_by_text('أدخلي بريدًا إلكترونيًا صحيحًا.',exact=True).wait_for()
+        assert not auth_calls
         page.fill('[name=email]','test@example.invalid')
+        page.fill('[name=password]','test-only-password')
+        page.fill('[name=confirmation]','wrong-password')
+        page.click('#auth button[type=submit]')
+        page.get_by_text('كلمتا المرور غير متطابقتين.',exact=True).wait_for()
+        assert not auth_calls
+        page.fill('[name=confirmation]','test-only-password')
+        page.click('#auth button[type=submit]')
+        page.get_by_text('أكّدي بريدك الإلكتروني',exact=True).wait_for()
+        assert auth_calls==['signup']
+        page.click('#confirmForm button[type=submit]')
+        page.get_by_text('تم قبول طلب إعادة الإرسال.',exact=False).wait_for()
+        assert auth_calls==['signup','resend']
+        page.click('#confirmedLogin')
+        page.click('#authRecovery')
+        page.click('#recoverForm button[type=submit]')
+        page.get_by_text('إذا كان الحساب مؤهلًا، ستصلك رسالة.',exact=False).wait_for()
+        assert auth_calls==['signup','resend','recover']
+        page.click('#recoverBack')
         page.fill('[name=password]','test-only-password')
         page.locator('#auth button').first.click()
         try:
             page.wait_for_function("account && !busy && $('sync').textContent==='تمت المزامنة'")
             assert not page.locator('#nav').get_by_text('الإدارة').count()
+            assert prefs and garden_rows and garden_rows[0]['state']['version']==1
+            assert page.evaluate('s.gardenRemoteReady && s.gardenCare.version===1')
             page.evaluate("go('adhkar');editItem()")
             page.fill('#edit input[name=text]','الحمد لله')
             page.click('#edit .primary')

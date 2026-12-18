@@ -52,7 +52,7 @@ function switchUser(id) {
   go("home");
   if (id) sync();
 }
-function accountDialog() {
+function accountDialog(mode = "login", preset = "") {
   if (!db)
     return modal(
       '<h2>وضع الضيف</h2><p>الحسابات بانتظار إعداد الاتصال الآمن بمشروع غِراس. تبقى بياناتك على هذا الجهاز.</p><button onclick="closeModal()">حسنًا</button>',
@@ -70,57 +70,97 @@ function accountDialog() {
  <p>أحداث بانتظار الإرسال ${s.queue.length} · أيام إضافية بانتظار المزامنة ${Object.values(s.extraDays || {}).filter((x) => x.pending).length}</p>
  <button onclick="closeModal();sync()">مزامنة الآن</button>
  <button onclick="db.auth.signOut({scope:'local'})">خروج</button><button onclick="closeModal()">إغلاق</button>`);
-  modal(`<form id="auth"><h2>حساب غِراس</h2><p>ستبقى حديقة الضيف مستقلة على الجهاز.</p>
- <label>البريد الإلكتروني<input dir="ltr" name="email" required type="email" autocomplete="email"></label>
- <label>كلمة المرور<input dir="ltr" name="password" type="password" minlength="8" required autocomplete="current-password"></label>
- <button type="submit" value="login">دخول</button><button type="submit" value="join">حساب جديد</button><button type="button" onclick="passwordResetDialog()">نسيت كلمة المرور / إعادة إرسال التأكيد</button><button type="button" onclick="closeModal()">إلغاء</button><button type="button" class="ghost" id="connectionCheck">فحص الاتصال</button><p role="status" id="connectionResult"></p><p role="alert"></p></form>`);
+  const joining = mode === "join";
+  modal(`<form id="auth" novalidate><h2>${joining ? "إنشاء حساب غِراس" : "حساب غِراس"}</h2><p>ستبقى حديقة الضيف مستقلة على الجهاز.</p>
+ <label>البريد الإلكتروني<input dir="ltr" name="email" required type="email" autocomplete="email" value="${esc(preset)}"></label>
+ <label>كلمة المرور<input dir="ltr" name="password" type="password" required autocomplete="${joining ? "new-password" : "current-password"}"></label>
+ ${joining ? '<p class="muted">استخدمي 8 أحرف على الأقل.</p><label>تأكيد كلمة المرور<input dir="ltr" name="confirmation" type="password" required autocomplete="new-password"></label>' : ""}
+ <button type="submit" class="primary">${joining ? "إنشاء الحساب" : "دخول"}</button>
+ <p class="auth-feedback" role="status" aria-live="polite"></p>
+ <button type="button" id="authChange">${joining ? "لديّ حساب • دخول" : "إنشاء حساب جديد"}</button>
+ <button type="button" id="authRecovery">نسيت كلمة المرور</button>
+ <button type="button" id="authResend">إعادة إرسال تأكيد الحساب</button>
+ <button type="button" onclick="closeModal()">إلغاء</button>
+ <button type="button" class="ghost" id="connectionCheck">فحص الاتصال</button><p role="status" id="connectionResult"></p></form>`);
+  const f = $("auth");
+  $("authChange").onclick = () => accountDialog(joining ? "login" : "join", f.email.value.trim());
+  $("authRecovery").onclick = () => passwordResetDialog("reset", f.email.value.trim());
+  $("authResend").onclick = () => passwordResetDialog("resend", f.email.value.trim());
   $("connectionCheck").onclick = async (e) => {
-    const button = e.currentTarget,
-      result = $("connectionResult");
+    const button = e.currentTarget, result = $("connectionResult");
     button.disabled = true;
     result.textContent = "جاري فحص قاعدة البيانات…";
     try {
       result.textContent = (await Ghiras.connectionCheck())
         ? "الاتصال بقاعدة غِراس يعمل."
-        : "تعذّر التحقق من الاتصال. جرّب مجددًا.";
+        : "تعذّر التحقق من الاتصال. جرّبي مجددًا.";
     } catch {
-      result.textContent =
-        "تعذّر الاتصال ضمن المهلة. تحقق من الشبكة وأعد المحاولة.";
-    } finally {
-      button.disabled = false;
-    }
+      result.textContent = "تعذّر الاتصال ضمن المهلة. تحققي من الشبكة وأعيدي المحاولة.";
+    } finally { button.disabled = false; }
   };
-  $("auth").onsubmit = async (e) => {
+  f.onsubmit = async (e) => {
     e.preventDefault();
-    const f = e.target,
-      creds = Object.fromEntries(new FormData(f));
-    const buttons = [
-        ...f.querySelectorAll('button[type="submit"],button:not([type])'),
-      ],
-      alert = f.querySelector("[role=alert]");
-    buttons.forEach((b) => (b.disabled = true));
-    alert.textContent = "جاري التحقق…";
+    const email = f.email.value.trim(), password = f.password.value;
+    const msg = f.querySelector(".auth-feedback");
+    f.email.value = email;
+    if (!validAuthEmail(f.email)) return authFeedback(msg, "أدخلي بريدًا إلكترونيًا صحيحًا.", true);
+    if (!password || (joining && password.length < 8)) return authFeedback(msg, joining ? "اختاري كلمة مرور من 8 أحرف على الأقل." : "أدخلي كلمة المرور.", true);
+    if (joining && password !== f.confirmation.value) return authFeedback(msg, "كلمتا المرور غير متطابقتين.", true);
+    const done = lockAuth(f, msg, joining ? "جاري إنشاء الحساب وإرسال طلب التأكيد…" : "جاري تسجيل الدخول…");
+    if (!done) return;
     try {
-      const joining = e.submitter?.value === "join";
-      const redirect =
-        location.protocol === "https:"
-          ? location.origin + location.pathname
-          : undefined;
-      const { error, data: result } = await (joining
-        ? db.auth.signUp({ ...creds, options: { emailRedirectTo: redirect } })
-        : db.auth.signInWithPassword(creds));
-      alert.textContent = error
-        ? error.code === "email_not_confirmed"
-          ? "أكّد حسابك من رسالة البريد ثم سجّل الدخول."
-          : authMessage(error)
-        : !result.session
-          ? "راجعي بريدك (بما فيه الرسائل غير المرغوبة) لتأكيد الحساب، ثم عودي إلى غِراس وسجّلي الدخول."
-          : "";
-    } catch {
-      alert.textContent = "تعذرت العملية. تحقق من الشبكة وأعد المحاولة.";
-    } finally {
-      buttons.forEach((b) => (b.disabled = false));
-    }
+      const {error, data: result} = await (joining
+        ? db.auth.signUp({ email, password, options: { emailRedirectTo: authRedirect() } })
+        : db.auth.signInWithPassword({ email, password }));
+      if (!f.isConnected || !$("modal").open) return;
+      if (error?.code === "email_not_confirmed") return confirmationDialog(email, "أكّدي بريدك أولًا لتتمكني من الدخول.");
+      if (error) return authFeedback(msg, authMessage(error), true);
+      if (!result?.session) {
+        if (joining) return confirmationDialog(email, "تم قبول طلب إنشاء الحساب. افتحي رسالة تأكيد غِراس في بريدك.");
+        return authFeedback(msg, "لم تكتمل جلسة الدخول. تحققي من تأكيد البريد.", true);
+      }
+      authFeedback(msg, "تم تسجيل الدخول. جاري إعداد حديقتك…");
+    } catch { authFeedback(msg, "تعذّر الاتصال. تحققي من الشبكة وأعيدي المحاولة.", true); }
+    finally { done(); }
+  };
+}
+function validAuthEmail(input) {
+  return !!input.value.trim() && !input.validity.typeMismatch;
+}
+function authFeedback(el, message, error = false) {
+  el.textContent = message;
+  el.classList.toggle("auth-error", error);
+}
+function lockAuth(form, msg, label) {
+  if (form.dataset.busy) return null;
+  form.dataset.busy = "true";
+  form.setAttribute("aria-busy", "true");
+  const buttons = [...form.querySelectorAll("button")], submit = form.querySelector('button[type="submit"]');
+  const initial = submit?.textContent;
+  buttons.forEach(b => b.disabled = true);
+  if (submit) submit.textContent = "يرجى الانتظار…";
+  authFeedback(msg, label);
+  return () => {
+    delete form.dataset.busy;
+    form.removeAttribute("aria-busy");
+    buttons.forEach(b => b.disabled = false);
+    if (submit) submit.textContent = initial;
+  };
+}
+function confirmationDialog(email, message) {
+  modal(`<form id="confirmForm"><h2>أكّدي بريدك الإلكتروني</h2><p>${esc(message)}</p><p dir="ltr" class="auth-email">${esc(email)}</p><p>تحققي أيضًا من البريد غير المرغوب. بعد الضغط على رابط التأكيد ستعودين إلى غِراس، ويمكنك تسجيل الدخول بكلمة المرور.</p><button type="button" class="primary" id="confirmedLogin">تسجيل الدخول بعد التأكيد</button><button type="submit">إعادة إرسال التأكيد</button><p class="auth-feedback" role="status" aria-live="polite"></p><button type="button" id="otherEmail">استخدام بريد آخر</button><button type="button" onclick="closeModal()">إغلاق</button></form>`);
+  $("confirmedLogin").onclick = () => accountDialog("login", email);
+  $("otherEmail").onclick = () => accountDialog("join");
+  const f = $("confirmForm");
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const msg = f.querySelector(".auth-feedback"), done = lockAuth(f, msg, "جاري إرسال طلب التأكيد…");
+    if (!done) return;
+    try {
+      const {error} = await db.auth.resend({type:"signup", email, options:{emailRedirectTo:authRedirect()}});
+      authFeedback(msg, error ? authMessage(error) : "تم قبول طلب إعادة الإرسال. تحققي من بريدك وانتظري قبل محاولة أخرى.", !!error);
+    } catch { authFeedback(msg, "تعذّر الاتصال. حاولي مجددًا.", true); }
+    finally { done(); }
   };
 }
 function schedule() {
@@ -506,6 +546,11 @@ function resolvePlan(id, keep) {
   render();
   schedule();
 }
+const authCallbackCode = (() => {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const search = new URLSearchParams(location.search);
+  return hash.get("error_code") || search.get("error_code") || (hash.has("error") || search.has("error") ? "callback_error" : "");
+})();
 function startCloud() {
   if (!db) return;
   db.auth.onAuthStateChange((event, session) =>
@@ -513,7 +558,12 @@ function startCloud() {
       if (event === "INITIAL_SESSION" && !session && !account)
         configureReminder();
       switchUser(session?.user.id || null);
-      if(event==="PASSWORD_RECOVERY"&&session) recoveryPasswordDialog();
+      if (event === "PASSWORD_RECOVERY" && session) recoveryPasswordDialog();
+      if (event === "INITIAL_SESSION" && authCallbackCode && !session) {
+        // Remove failed callback parameters, never render tokens or raw server messages.
+        history.replaceState(null, "", location.pathname);
+        modal(`<h2>لم يكتمل رابط الحساب</h2><p>${esc(authMessage({code:authCallbackCode}))}</p><button onclick="passwordResetDialog('resend')">إعادة إرسال التأكيد</button><button onclick="passwordResetDialog()">استعادة كلمة المرور</button><button onclick="accountDialog()">رجوع للدخول</button>`);
+      }
       refreshContent();
     }, 0),
   );
@@ -558,6 +608,12 @@ async function syncGardenCare(owner, state, current) {
       delete state.gardenConflict;
     }
     if (state.gardenConflict) return;
+    // Initialize only after a successful owner-scoped read. Never replace a
+    // remote garden, guest data, or pending local changes.
+    if (!state.gardenCare && !remote) {
+      state.gardenCare = Life.createGarden(today(), rewardPolicy());
+      state.gardenDirty = uid();
+    }
     if (!state.gardenCare) return;
     updateGardenLife(true);
     if (!remote || state.gardenDirty) {
@@ -604,19 +660,67 @@ async function syncGardenCare(owner, state, current) {
 }
 
 
-function authMessage(error){
- const messages={email_not_confirmed:"أكّدي بريدك أولًا من الرسالة.",invalid_credentials:"البريد أو كلمة المرور غير صحيحة.",user_already_exists:"هذا البريد مسجل؛ سجّلي الدخول أو استعيدي كلمة المرور.",email_exists:"البريد مسجل بالفعل.",over_email_send_rate_limit:"بلغ البريد حد الإرسال مؤقتًا. حاولي لاحقًا.",over_request_rate_limit:"محاولات كثيرة؛ انتظري ثم أعيدي المحاولة.",email_address_not_authorized:"خدمة البريد الحالية تسمح بعناوين محددة فقط. يلزم إعداد بريد إرسال مخصص.",signup_disabled:"التسجيل غير مفعّل في قاعدة غِراس.",weak_password:"اختاري كلمة مرور أقوى.",validation_failed:"تحققي من البريد وكلمة المرور."};
- return messages[error?.code]||"تعذرت العملية. تحققي من الاتصال والبيانات.";
+function authMessage(error) {
+  const messages = {
+    email_not_confirmed: "أكّدي بريدك أولًا من الرسالة.",
+    invalid_credentials: "البريد أو كلمة المرور غير صحيحة.",
+    user_already_exists: "هذا البريد مسجل؛ سجّلي الدخول أو استعيدي كلمة المرور.",
+    email_exists: "البريد مسجل بالفعل.",
+    over_email_send_rate_limit: "بلغ البريد حد الإرسال مؤقتًا. حاولي لاحقًا.",
+    over_request_rate_limit: "محاولات كثيرة؛ انتظري ثم أعيدي المحاولة.",
+    email_address_not_authorized: "خدمة البريد الحالية تسمح بعناوين محددة فقط. تواصلي مع إدارة غِراس.",
+    signup_disabled: "التسجيل غير مفعّل حاليًا. تواصلي مع إدارة غِراس.",
+    weak_password: "اختاري كلمة مرور أقوى.",
+    validation_failed: "تحققي من البريد وكلمة المرور.",
+    otp_expired: "انتهت صلاحية الرابط أو استُخدم سابقًا. اطلبي رابطًا جديدًا.",
+    same_password: "اختاري كلمة مرور مختلفة عن السابقة.",
+    unexpected_failure: "تعذّر إكمال الطلب في خدمة الحسابات. حاولي لاحقًا."
+  };
+  return messages[error?.code] || "تعذّرت العملية. تحققي من الاتصال والبيانات.";
 }
-function authRedirect(){return location.protocol==="https:"?location.origin+location.pathname:undefined;}
-function passwordResetDialog(){
- if(!db)return;
- modal(`<form id="recoverForm"><h2>استعادة حساب غِراس</h2><label>البريد الإلكتروني<input name="email" required type="email" autocomplete="email" dir="ltr"></label><button type="submit" value="reset">إرسال رابط تغيير كلمة المرور</button><button type="submit" value="resend">إعادة إرسال تأكيد الحساب</button><button type="button" onclick="accountDialog()">رجوع</button><p role="status"></p></form>`);
- $("recoverForm").onsubmit=async e=>{e.preventDefault();const f=e.target,msg=f.querySelector("[role=status]"),email=f.email.value.trim(),buttons=[...f.querySelectorAll("button")],resend=e.submitter?.value==="resend";buttons.forEach(b=>b.disabled=true);msg.textContent="جاري الإرسال…";
- try{const {error}=await(resend?db.auth.resend({type:"signup",email,options:{emailRedirectTo:authRedirect()}}):db.auth.resetPasswordForEmail(email,{redirectTo:authRedirect()}));msg.textContent=error?authMessage(error):"إذا كان الحساب مؤهلًا، ستصلك رسالة. تحققي أيضًا من البريد غير المرغوب.";}catch{msg.textContent="تعذر الاتصال؛ حاولي مجددًا.";}finally{buttons.forEach(b=>b.disabled=false);}
- };
+// The same explicitly allowlisted HTTPS destination for confirmation,
+// resend and recovery, including desktop/local development.
+function authRedirect() {
+  return "https://ghiras-private-beta.ghadahelou859.chatgpt.site/";
 }
-function recoveryPasswordDialog(){
- modal(`<form id="newPassword"><h2>اختاري كلمة مرور جديدة</h2><label>كلمة المرور<input name="password" required type="password" minlength="8" autocomplete="new-password"></label><label>تأكيد كلمة المرور<input name="confirmation" required type="password" minlength="8" autocomplete="new-password"></label><button class="primary">حفظ</button><p role="status"></p></form>`);
- $("newPassword").onsubmit=async e=>{e.preventDefault();const f=e.target,msg=f.querySelector("[role=status]"),btn=f.querySelector("button");if(f.password.value!==f.confirmation.value){msg.textContent="كلمتا المرور غير متطابقتين";return;}btn.disabled=true;try{const {error}=await db.auth.updateUser({password:f.password.value});if(error){msg.textContent=authMessage(error);return;}closeModal();toast("تم تحديث كلمة المرور");}catch{msg.textContent="تعذر الاتصال";}finally{btn.disabled=false;}};
+function passwordResetDialog(mode = "reset", preset = "") {
+  if (!db) return;
+  const resend = mode === "resend";
+  modal(`<form id="recoverForm" novalidate><h2>${resend ? "إعادة تأكيد الحساب" : "استعادة حساب غِراس"}</h2><label>البريد الإلكتروني<input name="email" required type="email" autocomplete="email" dir="ltr" value="${esc(preset)}"></label><button class="primary" type="submit">${resend ? "إعادة إرسال تأكيد الحساب" : "إرسال رابط تغيير كلمة المرور"}</button><p class="auth-feedback" role="status" aria-live="polite"></p><button type="button" id="recoverBack">رجوع</button></form>`);
+  const f = $("recoverForm");
+  $("recoverBack").onclick = () => accountDialog("login", f.email.value.trim());
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const email = f.email.value.trim(), msg = f.querySelector(".auth-feedback");
+    f.email.value = email;
+    if (!validAuthEmail(f.email)) return authFeedback(msg, "أدخلي بريدًا إلكترونيًا صحيحًا.", true);
+    const done = lockAuth(f, msg, "جاري الإرسال…");
+    if (!done) return;
+    try {
+      const {error} = await (resend
+        ? db.auth.resend({type:"signup",email,options:{emailRedirectTo:authRedirect()}})
+        : db.auth.resetPasswordForEmail(email,{redirectTo:authRedirect()}));
+      authFeedback(msg,error ? authMessage(error) : "إذا كان الحساب مؤهلًا، ستصلك رسالة. تحققي أيضًا من البريد غير المرغوب.",!!error);
+    } catch { authFeedback(msg,"تعذّر الاتصال؛ حاولي مجددًا.",true); }
+    finally { done(); }
+  };
+}
+function recoveryPasswordDialog() {
+  modal(`<form id="newPassword" novalidate><h2>اختاري كلمة مرور جديدة</h2><label>كلمة المرور<input name="password" required type="password" autocomplete="new-password"></label><label>تأكيد كلمة المرور<input name="confirmation" required type="password" autocomplete="new-password"></label><button type="submit" class="primary">حفظ</button><p class="auth-feedback" role="status" aria-live="polite"></p></form>`);
+  const f = $("newPassword");
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const msg = f.querySelector(".auth-feedback");
+    if (f.password.value.length < 8) return authFeedback(msg,"اختاري كلمة مرور من 8 أحرف على الأقل.",true);
+    if (f.password.value !== f.confirmation.value) return authFeedback(msg,"كلمتا المرور غير متطابقتين.",true);
+    const done = lockAuth(f,msg,"جاري حفظ كلمة المرور…");
+    if (!done) return;
+    try {
+      const {error} = await db.auth.updateUser({password:f.password.value});
+      if (error) return authFeedback(msg,authMessage(error),true);
+      closeModal();
+      toast("تم تحديث كلمة المرور");
+    } catch { authFeedback(msg,"تعذّر الاتصال",true); }
+    finally { done(); }
+  };
 }
