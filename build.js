@@ -24,13 +24,21 @@ const files = [
   "src/style.css",
   "dist/app.js",
 ];
+const privatePreview = process.env.GHIRAS_PRIVATE_PREVIEW === "1";
 const digest = createHash("sha256");
 for (const file of files) {
   await mkdir("www/" + dirname(file), { recursive: true });
   await copyFile(file, "www/" + file);
-  digest.update(await readFile(file));
+  if (privatePreview && file === "index.html") {
+    const html = await readFile(file, "utf8");
+    await writeFile("www/" + file, html.replace('name="ghiras-private-preview" content="false"', 'name="ghiras-private-preview" content="true"'));
+  }
+  digest.update(await readFile("www/" + file));
 }
-const worker = await readFile("sw.js", "utf8");
+const worker = (await readFile("sw.js", "utf8")).replace(
+  "const privateBuild = false;",
+  "const privateBuild = " + privatePreview + ";",
+);
 const version = digest.update(worker).digest("hex").slice(0, 16);
 await writeFile(
   "www/sw.js",

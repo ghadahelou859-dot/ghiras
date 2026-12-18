@@ -1164,14 +1164,30 @@ render();
 startCloud();
 if (!db) configureReminder();
 
-if (
-  !Ghiras.nativeReminder &&
-  "serviceWorker" in navigator &&
-  location.protocol !== "file:"
-) {
-  navigator.serviceWorker
-    .register("./sw.js")
-    .catch(() =>
-      toast("تعذّر تجهيز العمل دون اتصال. حاول مجددًا عند توفر الإنترنت."),
-    );
+// Private preview authentication redirects must be handled by the browser,
+// not a service worker. Older deployed workers are retired by sw.js.
+const privatePreview =
+  location.hostname.endsWith(".chatgpt.site") ||
+  document.querySelector('meta[name="ghiras-private-preview"]')?.content === "true";
+if (!Ghiras.nativeReminder && "serviceWorker" in navigator &&
+    location.protocol !== "file:") {
+  if (privatePreview) {
+    navigator.serviceWorker
+      .getRegistration(new URL("./", location.href).href)
+      .then(async (registration) => {
+        if (registration?.scope === new URL("./", location.href).href) {
+          // Fetch the retirement worker so already-controlled tabs stop
+          // intercepting navigations; this does not clear localStorage.
+          await registration.update().catch(() => {});
+          await registration.unregister();
+        }
+      })
+      .catch(() => {});
+  } else {
+    navigator.serviceWorker
+      .register("./sw.js")
+      .catch(() =>
+        toast("تعذّر تجهيز العمل دون اتصال. حاول مجددًا عند توفر الإنترنت."),
+      );
+  }
 }
