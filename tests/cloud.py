@@ -17,6 +17,7 @@ plans, events, prefs = [], {}, []
 admin = False
 requests = []
 subtotals = {}
+theme_rows = []
 
 
 def api(route):
@@ -51,6 +52,8 @@ def api(route):
         if body:
             prefs[:] = [body]
         result = prefs
+    elif name == 'ghiras_themes':
+        result = theme_rows
     elif name == 'ghiras_is_admin':
         result = admin
     elif name == 'ghiras_totals':
@@ -124,6 +127,17 @@ with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(S
             page.evaluate('sync()')
             page.wait_for_function('!busy && extraTotal(s.extraDays[today()])===2')
             assert page.evaluate('!aggregate().shared && aggregate().inside===2')
+            theme_rows[:] = [dict(id=str(uuid.uuid4()),name="رمضان",published=True,
+                starts_at=None,ends_at=None,priority=10,updated_at="2026-12-18T00:00:00Z",
+                configuration=dict(green="#214b4c",cream="#faf4e1",leaves="#5c8967",roses="#cd9866",icon="🌙"))]
+            page.evaluate("refreshContent()")
+            other.evaluate("refreshContent()")
+            for client in (page,other):
+                client.wait_for_function("theme.icon==='🌙' && theme.green==='#214b4c'")
+                client.evaluate("go('home')")
+                assert client.locator(".garden svg path").count()>20
+            theme_rows.clear()
+            page.evaluate("refreshContent()")
             second.close()
             assert page.evaluate("rebuild([], [{local_day:today(),plan_id:s.items[0].id,target:33}])[today()][s.items[0].id].goal===33")
             admin=True
