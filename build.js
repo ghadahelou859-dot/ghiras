@@ -34,6 +34,7 @@ const files = [
   "dist/app.js",
 ];
 for (const name of await readdir("assets/orchard")) if (/\.(glb|jpg)$/.test(name)) files.push("assets/orchard/"+name);
+for (const dir of ["assets/identity","assets/plants"]) for (const name of await readdir(dir)) if (/\.webp$/.test(name)) files.push(dir+"/"+name);
 const privatePreview = process.env.GHIRAS_PRIVATE_PREVIEW === "1";
 const digest = createHash("sha256");
 for (const file of files) {

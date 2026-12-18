@@ -5,6 +5,8 @@ const privateBuild = false;
 const privatePreview =
   privateBuild || new URL(self.registration.scope).hostname.endsWith(".chatgpt.site");
 const assets = [
+  "assets/identity/terrace-day.webp",
+  ...["olive","palm","orange","lemon","pomegranate","fig","grape","almond","apple","rose","jasmine","lavender","seasonal","blueRose","cherry","goldPalm"].map(kind=>"assets/plants/"+kind+".webp"),
   "src/app.js",
   "src/garden-ui.js",
   "src/orchard-ui.js",

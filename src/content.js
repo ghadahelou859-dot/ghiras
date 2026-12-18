@@ -1,3 +1,4 @@
+let publicCommunityTotals = null;
 let theme = {},
   adminRows = {},
   reportRows = [];
@@ -161,17 +162,16 @@ function applyTheme(config = {}) {
   ) {
     theme.background = config.background;
   }
-  document.body.style.backgroundImage = theme.background
-    ? 'url("' + theme.background + '")'
-    : "";
-  document.body.style.backgroundSize = "cover";
-  document.querySelector(".brand h1").textContent =
-    (["🌿", "🌙", "🌴", "🌷"].includes(config.icon) ? config.icon + " " : "") +
-    "غِراس";
+  // Official background stays the fixed terrace on all normal screens.
+  // An administrator can still preview a saved theme in the theme editor.
+  document.body.style.removeProperty("background-image");
+  document.body.style.removeProperty("background-size");
+  document.querySelector(".brand h1").textContent = "غِراس";
 }
 async function refreshContent() {
   void refreshRewardPolicy();
   const state = s;
+  if(!account)void data(db.rpc("ghiras_totals")).then(t=>{if(state===s&&!account&&Number.isFinite(t?.total)){const changed=JSON.stringify(publicCommunityTotals)!==JSON.stringify(t);publicCommunityTotals=t;if(changed&&page==="community"&&!$("modal").open)render();}}).catch(()=>{});
   try {
     const [libRows, camps, styles, extras] = await Promise.all(
       ["library", "campaigns", "themes", "extra_library"].map((t) => {
@@ -438,6 +438,8 @@ function editor(t, i) {
         if (f !== $("editor") || !canManage || !$("modal").open) return;
         applyTheme(c);
         $("sample").innerHTML = "<h3>غِراس</h3><svg></svg>";
+        $("sample").style.backgroundImage=theme.background?'url("'+theme.background+'")':"";
+        $("sample").style.backgroundSize="cover";
         Ghiras.drawGarden(
           document.querySelector("#sample svg"),
           [

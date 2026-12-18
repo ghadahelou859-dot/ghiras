@@ -62,3 +62,19 @@ screens remain authoritative. Rare types are bonus-only; standalone bonus
 plants use extra dhikr activity. The server validates claim uniqueness and
 ownership; existing client-authored growth/reward state is not a complete
 server-side proof of worship or anti-cheat system.
+
+### Approved visual identity (beta)
+The fixed terrace uses the user's approved Palestinian terrace photograph,
+cropped only to remove the decorative phone clock and compressed as WebP
+(`assets/identity/terrace-day.webp`). The sixteen original botanical photo
+illustrations in `assets/plants/` were generated as a single 4×4 catalogue
+with realistic botanical plants, neutral daylight and matching backgrounds,
+then individually cropped and optimized as WebP. They identify species;
+only the olive stage-specific illustrations depict individual growth stages.
+All actual stage, health, linked dhikr and progress values remain data-driven.
+The existing 3D orchard remains separate. CSS variables and body attributes
+for season/light/weather prepare the shell for future same-view variants;
+no live weather service or permission is enabled. The approved terrace and
+logo are stable across themes; custom uploaded art remains in the admin
+preview. Anonymous public totals come from the existing Supabase RPC;
+guest-only samples are labelled local and not counted in the live total.

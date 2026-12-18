@@ -356,13 +356,33 @@ function stats(...a) {
   return `<div class="stats">${a.map((x) => stat(...x)).join("")}</div>`;
 }
 const pages = [
-  ["home", "⌂", "حديقتي"],
-  ["adhkar", "◉", "أذكاري"],
-  ["community", "♧", "الجماعية"],
-  ["library", "▤", "المكتبة"],
-  ["history", "▥", "إنجازاتي"],
-  ["admin", "⚙", "الإدارة"],
+  ["home", "home", "الرئيسية"],
+  ["adhkar", "dhikr", "أذكاري"],
+  ["care", "plant", "بساتيني"],
+  ["community", "community", "الجماعية"],
+  ["library", "book", "المكتبة"],
+  ["treasures", "gift", "الكنوز"],
+  ["history", "chart", "إنجازاتي"],
+  ["admin", "settings", "الإدارة"],
 ];
+const mobilePrimary = new Set(["home","adhkar","care","community"]);
+const navPaths = {
+ home:'<path d="M3 10.8 12 3l9 7.8V21h-6v-7H9v7H3z"/>',
+ dhikr:'<circle cx="12" cy="12" r="8"/><path d="M12 4v3m0 10v3M4 12h3m10 0h3"/><circle cx="12" cy="12" r="2"/>',
+ plant:'<path d="M12 21v-9M12 14C4 14 3 9 3 5c6 0 9 3 9 9Zm0 2c0-6 3-9 9-9 0 6-3 9-9 9ZM6 21h12"/>',
+ community:'<circle cx="12" cy="7" r="3"/><path d="M6 21v-3a6 6 0 0 1 12 0v3M5 7a3 3 0 0 0 0 6M19 7a3 3 0 0 1 0 6M2 21v-3a4 4 0 0 1 3-4m17 7v-3a4 4 0 0 0-3-4"/>',
+ book:'<path d="M3 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-3-2H3zM21 4h-6a3 3 0 0 0-3 3v14a4 4 0 0 1 3-2h6z"/>',
+ gift:'<rect x="3" y="9" width="18" height="5" rx="1"/><path d="M5 14v7h14v-7M12 9v12M12 9C4 9 5 2 9 4c2 1 3 5 3 5Zm0 0c8 0 7-7 3-5-2 1-3 5-3 5Z"/>',
+ chart:'<path d="M3 3v18h18M7 16v-4m5 4V7m5 9V4"/>',
+ settings:'<circle cx="12" cy="12" r="3"/><path d="m12 2 2 3 4 0 1 4 3 3-3 3-1 4h-4l-2 3-2-3H6l-1-4-3-3 3-3 1-4h4z"/>',
+ more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+ account:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 3-8 8-8s8 3 8 8"/>'
+};
+function navIcon(name){return `<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round">${navPaths[name]||navPaths.more}</svg>`;}
+function navCurrent(){return ["orchard","memories"].includes(page)?"care":page;}
+function mobileMore(){
+  modal(`<div class="row"><h2>المزيد</h2><button type="button" class="ghost" onclick="closeModal()" aria-label="إغلاق">×</button></div><div class="more-menu">${pages.filter(([id])=>!mobilePrimary.has(id)&&(id!=="admin"||canManage)).map(([id,ico,label])=>`<button onclick="closeModal();go('${id}')">${navIcon(ico)}<span>${label}</span></button>`).join("")}<button onclick="closeModal();go('settings')">${navIcon("settings")}<span>الإعدادات</span></button><button onclick="accountDialog()">${navIcon("account")}<span>${account?"حسابي":"الدخول"}</span></button></div>`);
+}
 function go(p) {
   page = p;
   focusId = null;
@@ -513,16 +533,19 @@ function render() {
   unmountOrchard();
   displayedDay = today();
   updateGardenLife();
+  // Same terrace camera and composition; future approved variants can select a local asset.
+  document.body.dataset.season=season();
+  document.body.dataset.light=night()?"night":"day";
+  document.body.dataset.weather="unconfigured";
+  document.body.dataset.world=page==="orchard"&&orchardKind==="olive"&&(orchardMode==="preview"||orchardOlives().length)?"orchard":"terrace";
+  document.body.dataset.page=page;
   let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",orchard:Annual.orchardNames[orchardKind]||"البستان",memories:"حديقة الذكريات",treasures:"كنوز غِراسي"}[page] || "الإعدادات");
   $("heading").textContent = title;
   $("date").textContent = (s.offset ? "محاكاة اليوم • " : "") + today();
-  $("nav").innerHTML = pages
-    .filter(([id]) => id !== "admin" || canManage)
-    .map(
-      ([id, i, t]) =>
-        `<button class="${page === id ? "active" : ""}" onclick="go('${id}')"><span>${i}</span>${t}</button>`,
-    )
-    .join("");
+  const current=navCurrent();
+  $("nav").innerHTML = pages.filter(([id])=>id!=="admin"||canManage).map(([id,ico,t])=>
+    `<button class="${current===id?"active":""} ${mobilePrimary.has(id)?"nav-primary":"nav-overflow"}" onclick="go('${id}')" ${current===id?'aria-current="page"':""}>${navIcon(ico)}<span>${t}</span></button>`
+  ).join("")+`<button class="nav-more ${!mobilePrimary.has(current)?"active":""}" onclick="mobileMore()" aria-haspopup="dialog">${navIcon("more")}<span>المزيد</span></button>`;
   $("view").innerHTML = (
     { home, adhkar, community, library, history, admin, settings, care: carePage, orchard:orchardPage, memories: memoriesPage, treasures: treasuresPage }[page] || home
   )();
@@ -551,9 +574,7 @@ function gardenCollection() {
       ...x,
       type: s.style === "mixed" || x.type === "water" ? x.type : s.style,
     }));
-  const n = account
-    ? Number(s.totals?.total || 0)
-    : 785420 + aggregate().shared;
+  const n = Number((account?s.totals:publicCommunityTotals)?.total || 0);
   if (!n) return [];
   const count = 1 + Math.floor(n / 1000);
   return ["tree", "palm", "flower"]
@@ -681,7 +702,7 @@ function home() {
     d = daily(today()),
     p = plants(),
     dry = p.filter((x) => x.dry).length;
-  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="eyebrow">رحلتك اليومية</div><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [p.reduce((n, x) => n + x.n, 0), "غِراس رمزي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<button onclick="go('adhkar')">ابدأ الذكر</button> <button onclick="go('community')">حديقتنا الجماعية</button></div>${gardenRiskBanner()}${orchardEntry()}<section class="card garden-upgrade"><div><h2>حديقة غِراس التفاعلية</h2><p>ازرعي بذورك، تجوّلي واعتني بها، وتابعي ذكريات نموها.</p></div><button class="primary" onclick="go('care')">دخول حديقة العناية</button><button onclick="go('treasures')">كنوز غِراسي</button></section><details class="card"><summary>سجل الحديقة الرمزية السابق</summary><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div></details>`;
+  return `${s.notice ? `<div class="card"><b>رسالة عامة تجريبية</b><p>${esc(s.notice)}</p></div>` : ""}<div class="hero card"><div class="hero-intro"><h2>ازرع يومك بذكر الله</h2><p class="muted">أحب الأعمال إلى الله أدومها وإن قل.</p></div>${stats([streak(), "أيام الاستمرار"], [a.inside + a.manual, "مجموع أذكاري"], [allOrchardPlants().length, "غرساتي"])}<div class="row"><b>ورد اليوم</b><span>${d.progress} / ${d.goal}</span></div>${bar(d.pct)}<div class="hero-actions"><button class="primary" onclick="go('adhkar')">ابدأ الذكر</button><button onclick="go('community')">حديقتنا الجماعية</button></div></div>${gardenRiskBanner()}${orchardEntry()}<section class="card garden-upgrade"><div><h2>حديقة غِراس التفاعلية</h2><p>ازرعي بذورك، تجوّلي واعتني بها، وتابعي ذكريات نموها.</p></div><button class="primary" onclick="go('care')">دخول بساتيني</button><button onclick="go('treasures')">كنوز غِراسي</button></section><details class="card"><summary>سجل الحديقة الرمزية السابق</summary><div class="card garden">${gardenArt(p)}<div class="garden-foot"><div class="row"><h2>حديقتي الخاصة</h2><span class="pill">${dry ? "تحتاج للري" : "تنمو معك"}</span></div><p class="muted">${dry ? "بعض الغراس عطشى. عد للذكر دون أن تفقد ما زرعته." : "كل ذكر له غرسة تنمو على مهل."} الحديقة رمز، وليست مقياسًا للأجر.</p></div></div><div class="card"><h2>غِراسي</h2>${p.map((x) => `<div class="entry row"><div class="row"><div class="plant-icon">${types[x.type]}</div><div><b>${esc(x.text)}</b><p class="muted">${["بذرة", "نبتة", "نمو", "مزهرة"][x.level]}${x.dry ? " • عطشى" : ""}</p></div></div><span class="pill">${x.n} غرس</span></div>`).join("") || "<p>أضف ذكرك الأول.</p>"}</div></details>`;
 }
 function adhkar() {
   let d = daily(today());
@@ -699,11 +720,11 @@ function adhkar() {
         : null;
     return `<div class="card focus-counter ${s.quiet ? "quiet" : ""}"><div class="row"><button class="small ghost" onclick="focusId=null;focusCampaign=null;render()">رجوع</button><button class="small" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "إخفاء العدد"}</button></div><div class="eyebrow">${c ? esc(c.name) : "جلسة ذكر هادئة"}</div><h2>${esc(x.text)}</h2><p class="muted">خذ وقتك واستحضر المعنى.</p><button class="tap" aria-label="تسجيل ذكر واحد" onclick="tap('${x.id}',1)"><span>اذكر الله<b class="count">${fmt(total(r))}</b></span></button><div class="count">الهدف ${target(x)} ${bar((total(r) / target(x)) * 100)}<p>من العداد ${r.inside} • يدوي ${r.manual}</p></div><button class="ghost" onclick="tap('${x.id}',-1)">تراجع عن ضغطة</button><button onclick="focusId=null;focusCampaign=null;render()">إنهاء الجلسة</button></div>`;
   }
-  return `${account && !s.items.length ? '<div class="card"><h2>ابدأ بخطوة صغيرة</h2><p>سبعة أذكار، عشر مرات لكل ذكر. تستطيع تعديل الأهداف أو إضافة ذكر من اختيارك.</p><button class="primary" onclick="starterPlan()">إضافة ورد البداية</button></div>' : ""}<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}${freeLinkSummary()}<div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="card ${s.quiet ? "quiet" : ""}">${active()
+  return `${account && !s.items.length ? '<div class="card"><h2>ابدأ بخطوة صغيرة</h2><p>سبعة أذكار، عشر مرات لكل ذكر. تستطيع تعديل الأهداف أو إضافة ذكر من اختيارك.</p><button class="primary" onclick="starterPlan()">إضافة ورد البداية</button></div>' : ""}<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}${freeLinkSummary()}<div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="dhikr-list ${s.quiet ? "quiet" : ""}">${active()
     .map((x) => {
       let r = record(x.id),
         t = target(x);
-      return `<div class="entry"><div class="row"><div style="flex:1;min-width:0"><h3>${esc(x.text)}</h3><div class="count"><small>${fmt(total(r))} / ${t} ${total(r) >= t ? "✓" : ""} • ${r.inside} عداد + ${r.manual} يدوي</small>${bar((total(r) / t) * 100)}</div></div><div class="controls"><button class="minus" onclick="tap('${x.id}',-1)" aria-label="تراجع">−</button><button class="plus" onclick="tap('${x.id}',1)" aria-label="تسجيل ذكر واحد">+</button></div></div><div class="row wrap"><small>${x.fixed ? "عدد مأثور ثابت" : x.plan.paused ? "الهدف ثابت مؤقتًا" : t === x.plan.max ? "بلغت الهدف النهائي" : `+${x.plan.step} كل ${x.plan.interval} ${x.plan.mode === "completed" ? "يوم مكتمل" : "أيام"}`}</small><div><button class="small ghost" onclick="startSession('${x.id}')">جلسة</button> <button class="small ghost" onclick="manualForm('${x.id}')">يدوي</button> <button class="small ghost" onclick="editItem('${x.id}')">تعديل</button> ${orchardLinkedThumbnail(x.id,oliveList)}</div></div></div>`;
+      return `<div class="entry card dhikr-entry"><div class="row"><div style="flex:1;min-width:0"><h3>${esc(x.text)}</h3><div class="count"><small>${fmt(total(r))} / ${t} ${total(r) >= t ? "✓" : ""} • ${r.inside} عداد + ${r.manual} يدوي</small>${bar((total(r) / t) * 100)}</div></div><div class="controls"><button class="minus" onclick="tap('${x.id}',-1)" aria-label="تراجع">−</button><button class="plus" onclick="tap('${x.id}',1)" aria-label="تسجيل ذكر واحد">+</button></div></div>${orchardLinkedThumbnail(x.id,oliveList)}<div class="row wrap dhikr-actions"><small>${x.fixed ? "عدد مأثور ثابت" : x.plan.paused ? "الهدف ثابت مؤقتًا" : t === x.plan.max ? "بلغت الهدف النهائي" : `+${x.plan.step} كل ${x.plan.interval} ${x.plan.mode === "completed" ? "يوم مكتمل" : "أيام"}`}</small><div><button class="small ghost" onclick="startSession('${x.id}')">جلسة</button> <button class="small ghost" onclick="manualForm('${x.id}')">يدوي</button> <button class="small ghost" onclick="editItem('${x.id}')">تعديل</button></div></div></div>`;
     })
     .join(
       "",
@@ -888,8 +909,8 @@ function community() {
   let a = aggregate(),
     t = aggregate((k) => k === today()),
     w = aggregate((k) => k >= shift(today(), -6) && k <= today()),
-    sample = account ? 0 : 785420,
-    all = account ? s.totals?.total || 0 : sample + a.shared;
+    available=account?s.totals:publicCommunityTotals,
+    all=Number(available?.total||0);
   return `<div class="card garden">${gardenArt(
     Array.from(
       { length: Math.min(15, 5 + Math.floor(all / 100000)) },
@@ -900,11 +921,11 @@ function community() {
       }),
     ),
     true,
-  )}<div class="garden-foot"><div class="eyebrow">معًا ننمو</div><h2>حديقة غِراس الجماعية</h2><p class="muted">${account ? "آخر إجمالي متزامن دون أسماء أو ترتيب" : "محاكاة محلية فقط"}</p>${stats([all, account ? "الإجمالي" : "إجمالي تجريبي"], [t.shared, "مساهمتي اليوم"], [a.shared, "مساهمتي الكلية"])}<div class="row"><b>المحطة القادمة: ${fmt((Math.floor(all / 1000000) + 1) * 1000000)}</b><small>${fmt(w.shared)} مساهمتي هذا الأسبوع</small></div>${bar((all / ((Math.floor(all / 1000000) + 1) * 1000000)) * 100)}<label><input type="checkbox" ${s.share ? "checked" : ""} onchange="changeConsent('share',this.checked)"> أوافق على مشاركة الضغطات الجديدة بصورة مجهولة</label><div class="note">الإدخال اليدوي لا يدخل هنا. إلغاء المشاركة يوقف المساهمات الجديدة؛ تبقى المساهمات السابقة ضمن الإجمالي.</div></div></div><div class="card"><h2>المبادرات الجماعية</h2><p class="muted">${account ? "المبادرات المنشورة ومساهمتك الخاصة" : "التواريخ والأهداف أمثلة محلية فقط."}</p>${s.campaigns
+  )}<div class="garden-foot"><div class="eyebrow">معًا ننمو</div><h2>حديقة غِراس الجماعية</h2><p class="muted">${available ? "إجمالي Supabase دون أسماء أو ترتيب" : "الإجمالي العام لم يصل بعد؛ لا نعرض أرقامًا افتراضية."}</p><div class="stats"><div class="stat"><b>${available?fmt(all):"—"}</b><small>الإجمالي العام</small></div>${stat(t.shared,account?"مساهمتي اليوم":"محاكاة اليوم محليًا")}${stat(a.shared,account?"مساهمتي الكلية":"محاكاة محلية")}</div><div class="row"><b>المحطة القادمة: ${available?fmt((Math.floor(all / 1000000) + 1) * 1000000):"—"}</b><small>${fmt(w.shared)} مساهمتي هذا الأسبوع</small></div>${bar((all / ((Math.floor(all / 1000000) + 1) * 1000000)) * 100)}<label><input type="checkbox" ${s.share ? "checked" : ""} onchange="changeConsent('share',this.checked)"> أوافق على مشاركة الضغطات الجديدة بصورة مجهولة</label><div class="note">الإدخال اليدوي لا يدخل هنا. إلغاء المشاركة يوقف المساهمات الجديدة؛ تبقى المساهمات السابقة ضمن الإجمالي.</div></div></div><div class="card"><h2>المبادرات الجماعية</h2><p class="muted">${account ? "المبادرات المنشورة ومساهمتك الخاصة" : "التواريخ والأهداف أمثلة محلية فقط."}</p>${s.campaigns
     .map((c) => {
       let mine = campaignMine(c.id),
         is = today() >= c.start && today() <= c.end;
-      return `<div class="entry"><div class="row"><h3>${esc(c.name)}</h3><span class="pill">${is ? "متاحة" : "خارج الفترة"}</span></div><p>${esc(c.text)}</p><small>${fmt(account ? s.totals?.campaigns?.[c.id] || 0 : c.sample + mine)} / ${fmt(c.goal)} • مساهمتي ${mine}</small>${bar(((account ? s.totals?.campaigns?.[c.id] || 0 : c.sample + mine) / c.goal) * 100)}<button class="small primary" onclick="joinCampaign('${c.id}')" ${is ? "" : "disabled"}>ابدأ الذكر للمبادرة</button></div>`;
+      return `<div class="entry"><div class="row"><h3>${esc(c.name)}</h3><span class="pill">${is ? "متاحة" : "خارج الفترة"}</span></div><p>${esc(c.text)}</p><small>${fmt(account ? s.totals?.campaigns?.[c.id] || 0 : mine)} / ${fmt(c.goal)} • مساهمتي ${mine}</small>${bar(((account ? s.totals?.campaigns?.[c.id] || 0 : mine) / c.goal) * 100)}<button class="small primary" onclick="joinCampaign('${c.id}')" ${is ? "" : "disabled"}>ابدأ الذكر للمبادرة</button></div>`;
     })
     .join("")}</div>`;
 }
