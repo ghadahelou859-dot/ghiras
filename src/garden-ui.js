@@ -1,6 +1,6 @@
 // Enhanced garden is an opt-in extension; legacy gardens and dhikr records
 // remain unchanged. State belongs to the current guest/account local record.
-const Life = Ghiras.life, Rewards=Ghiras.rewards, Annual=Ghiras.annual;
+const Life = Ghiras.life, Rewards=Ghiras.rewards, Annual=Ghiras.annual, Identity=Ghiras.identity;
 const annualRules=()=>Annual.annualPolicy(s.annualPolicy);
 const rewardPolicy=()=>Rewards.validOrDefault(s.rewardPolicy);
 let careView = {
@@ -118,12 +118,12 @@ function openSeeds() {
   const g = careState();
   if (!g) return;
   modal(
-    `<h2>مخزن البذور</h2><p>بذور البداية ومكافآت الورد والحصاد. لا مشتريات.</p><div class="seed-grid">${Object.entries(
+    `<h2>مخزن البذور</h2><p>بذور البداية والمكافآت والحصاد، منفصلة عن حق الغرسة الأساسية المجانية لكل ذكر.</p><div class="seed-grid">${Object.entries(
       Life.species,
     )
       .map(
         ([id, k]) =>
-          `<button onclick="chooseCareSeed('${id}')" ${g.seeds[id] || !Rewards.rareSpecies.includes(id) ? "" : "disabled"}><span>${k.icon}</span><b>${k.name}</b><small>${g.seeds[id]||0} بذور</small></button>`,
+          `<button onclick="chooseCareSeed('${id}')" ${g.seeds[id]>0 ? "" : "disabled"}><span>${k.icon}</span><b>${k.name}</b><small>${g.seeds[id]||0} بذور</small></button>`,
       )
       .join(
         "",
@@ -131,18 +131,19 @@ function openSeeds() {
   );
 }
 function chooseStarterSeed(kind){openOrchardPlant("",kind);}
-function chooseCareSeed(kind){openOrchardPlant("",kind);}
+function chooseCareSeed(kind){if(!careState()?.seeds[kind])return toast("لا توجد بذرة في المخزن");modal(`<h2>زراعة غرسة مكافأة</h2><p>تُخصم بذرة واحدة من المخزن، دون المساس بحقوق الأذكار المجانية.</p><button class="primary" onclick="plantCare('${kind}')">زراعة ${Life.species[kind].name}</button><button onclick="openSeeds()">رجوع</button>`);}
 function plantCare(kind) {
   const g = careState();
-  if (!g || !Life.plant(g, kind, careActivity(), today(), uid(),rewardPolicy()))
+  if(account&&(!s.gardenRemoteReady||s.gardenConflict))return toast("انتظري مزامنة الحديقة.");
+  if (!g || !Life.plant(g, kind, careActivity(), today(), uid(),rewardPolicy(),null,null,{source:"reward"}))
     return toast("لا توجد بذرة أو مساحة متاحة");
   gardenSelected = g.plants.at(-1).id;
   careView.index = Math.floor((Life.activePlants(g).length - 1) / 6);
   gardenEffect = "plant";
   gardenChanged();
   closeModal();
-  render();
-  toast("زرعت غرسة جديدة 🌱");
+  openOwnedOlive(gardenSelected);
+  toast("زُرعت غرسة مكافأة من المخزن.");
 }
 function selectCare(id) {
   const p = Life.activePlants(careState());
@@ -433,6 +434,7 @@ function openGardenConflict() {
 function resolveGardenConflict(local) {
   const c = s.gardenConflict;
   if (!c) return;
+  if(local&&c.state.plants.some(p=>!s.gardenCare?.plants.some(q=>q.id===p.id&&q.planId===p.planId)))return toast("النسخة المحلية لا تتضمن جميع الغرسات السحابية. اعتمدي النسخة السحابية أولًا؛ تبقى المحلية محفوظة احتياطيًا.");
   // Preserve the alternate copy locally instead of silently deleting it.
   s.gardenConflictBackup = local ? c.state : s.gardenCare;
   const currentTreasure=Rewards.treasureState(s.gardenCare), remoteTreasure=Rewards.treasureState(c.state);

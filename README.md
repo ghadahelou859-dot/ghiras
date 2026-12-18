@@ -49,3 +49,16 @@ python3 tests/cloud.py
 راجع [دليل ربط Supabase وصلاحيات الفحص والترحيل](docs/supabase-access.md) قبل الاتصال الحي.
 
 [النسخ الاحتياطي المجاني واختبار الاستعادة قبل أول ترحيل](docs/backup.md)
+
+### Free personal dhikr plants (beta)
+One ordinary plant per distinct personal dhikr; existing unclaimed dhikr may
+choose any ordinary species without consuming the bonus seed balance. Archived
+dhikr reactivate their original plan. Pinned annual rules grant one renewed
+cycle after completion; loss requires a replacement seed rather than another
+free claim. The additive 202612180009 migration preserves JSON, records and
+legacy specimens while backfilling a private identity ledger and rejecting
+duplicate claims and removal/reassignment. Existing reward and annual policy
+screens remain authoritative. Rare types are bonus-only; standalone bonus
+plants use extra dhikr activity. The server validates claim uniqueness and
+ownership; existing client-authored growth/reward state is not a complete
+server-side proof of worship or anti-cheat system.

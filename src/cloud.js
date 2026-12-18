@@ -476,7 +476,7 @@ async function sync() {
     s.totals = totals;
     await syncGardenCare(owner, state, current);
     if (!current()) return;
-    statusText(rerun ? "بانتظار المزامنة" : "تمت المزامنة");
+    statusText(!state.gardenRemoteReady ? "مزامنة الحديقة غير مكتملة" : state.gardenConflict ? "تعارض الحديقة • راجعي النسختين" : rerun ? "بانتظار المزامنة" : "تمت المزامنة");
     save();
     if (
       !$("modal").open &&

@@ -699,7 +699,7 @@ function adhkar() {
         : null;
     return `<div class="card focus-counter ${s.quiet ? "quiet" : ""}"><div class="row"><button class="small ghost" onclick="focusId=null;focusCampaign=null;render()">رجوع</button><button class="small" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "إخفاء العدد"}</button></div><div class="eyebrow">${c ? esc(c.name) : "جلسة ذكر هادئة"}</div><h2>${esc(x.text)}</h2><p class="muted">خذ وقتك واستحضر المعنى.</p><button class="tap" aria-label="تسجيل ذكر واحد" onclick="tap('${x.id}',1)"><span>اذكر الله<b class="count">${fmt(total(r))}</b></span></button><div class="count">الهدف ${target(x)} ${bar((total(r) / target(x)) * 100)}<p>من العداد ${r.inside} • يدوي ${r.manual}</p></div><button class="ghost" onclick="tap('${x.id}',-1)">تراجع عن ضغطة</button><button onclick="focusId=null;focusCampaign=null;render()">إنهاء الجلسة</button></div>`;
   }
-  return `${account && !s.items.length ? '<div class="card"><h2>ابدأ بخطوة صغيرة</h2><p>سبعة أذكار، عشر مرات لكل ذكر. تستطيع تعديل الأهداف أو إضافة ذكر من اختيارك.</p><button class="primary" onclick="starterPlan()">إضافة ورد البداية</button></div>' : ""}<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}<div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="card ${s.quiet ? "quiet" : ""}">${active()
+  return `${account && !s.items.length ? '<div class="card"><h2>ابدأ بخطوة صغيرة</h2><p>سبعة أذكار، عشر مرات لكل ذكر. تستطيع تعديل الأهداف أو إضافة ذكر من اختيارك.</p><button class="primary" onclick="starterPlan()">إضافة ورد البداية</button></div>' : ""}<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}${freeLinkSummary()}<div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="card ${s.quiet ? "quiet" : ""}">${active()
     .map((x) => {
       let r = record(x.id),
         t = target(x);
@@ -760,6 +760,12 @@ function modal(html) {
 function closeModal() {
   $("modal").close();
 }
+function restoreArchivedDhikr(text){
+ const list=Identity.matchingDhikr(s.items,text).filter(i=>i.archived);
+ const old=list.find(i=>careState()?.plants.some(p=>p.planId===i.id))||list[0];
+ if(!old)return null;
+ delete old.archived;dirty(old);return old;
+}
 function editItem(id) {
   let x = s.items.find((i) => i.id === id),
     p = x?.plan || plan(today());
@@ -773,7 +779,7 @@ function editItem(id) {
       )
       .join(
         "",
-      )}</select></label>${x?.fixed ? `<p class="full">عدد ثابت: ${x.fixed} — لا يخضع للزيادة.</p>` : `<label>بداية المرحلة<input name="start" type="number" min="1" max="100000" value="${x ? target(x) : p.start}" required></label><label>كل كم يوم؟<input name="interval" type="number" min="1" max="365" value="${p.interval}" required></label><label>مقدار الزيادة<input name="step" type="number" min="1" max="100000" value="${p.step}" required></label><label>الهدف النهائي<input name="max" type="number" min="1" max="100000" value="${p.max}" required></label><label class="full">طريقة الزيادة<select name="mode"><option value="completed" ${p.mode === "completed" ? "selected" : ""}>بعد أيام تحقيق الهدف</option><option value="calendar" ${p.mode === "calendar" ? "selected" : ""}>حسب مرور الأيام</option></select></label><label class="full"><input name="paused" type="checkbox" ${p.paused ? "checked" : ""}> تثبيت الهدف مؤقتًا</label><div class="note full" id="planPreview"></div>`}</div>${!x?'<label><input type="checkbox" name="linkSeed" checked> اختيار غرسة مرتبطة بعد حفظ الذكر</label>':""}<button class="primary" type="submit">حفظ</button> ${x ? `<button class="danger" type="button" onclick="archive('${x.id}')">حذف الذكر من القائمة</button>` : ""}</form>`,
+      )}</select></label>${x?.fixed ? `<p class="full">عدد ثابت: ${x.fixed} — لا يخضع للزيادة.</p>` : `<label>بداية المرحلة<input name="start" type="number" min="1" max="100000" value="${x ? target(x) : p.start}" required></label><label>كل كم يوم؟<input name="interval" type="number" min="1" max="365" value="${p.interval}" required></label><label>مقدار الزيادة<input name="step" type="number" min="1" max="100000" value="${p.step}" required></label><label>الهدف النهائي<input name="max" type="number" min="1" max="100000" value="${p.max}" required></label><label class="full">طريقة الزيادة<select name="mode"><option value="completed" ${p.mode === "completed" ? "selected" : ""}>بعد أيام تحقيق الهدف</option><option value="calendar" ${p.mode === "calendar" ? "selected" : ""}>حسب مرور الأيام</option></select></label><label class="full"><input name="paused" type="checkbox" ${p.paused ? "checked" : ""}> تثبيت الهدف مؤقتًا</label><div class="note full" id="planPreview"></div>`}</div>${!x?'<label><input type="checkbox" name="linkSeed" checked> اختيار غرسة أساسية مجانية بعد الحفظ</label>':""}<button class="primary" type="submit">حفظ</button> ${x ? `<button class="danger" type="button" onclick="archive('${x.id}')">أرشفة الذكر من القائمة</button>` : ""}</form>`,
   );
   let f = $("edit");
   function pv() {
@@ -793,11 +799,14 @@ function editItem(id) {
     e.preventDefault();
     let d = new FormData(f),
       text = d.get("text").trim();
-    if (!text) return;
-    if (s.items.some((i) => !i.archived && i.id !== id && i.text === text)) {
+    if (!Identity.dhikrKey(text)) return toast("أدخلي نص الذكر");
+    if (x&&Identity.matchingPlant(careState(),x,s.items).length&&Identity.dhikrKey(x.text)!==Identity.dhikrKey(text))return toast("لا يمكن تغيير نص ذكر مرتبط بغرسة؛ أضيفي ذكرًا جديدًا بدلًا من ذلك.");
+    if (Identity.matchingDhikr(s.items,text,id).some(i=>!i.archived)) {
       toast("الذكر موجود بالفعل");
       return;
     }
+    if(!x){const restored=restoreArchivedDhikr(text);if(restored){closeModal();render();toast("أعيد الذكر السابق مع سجله وغرسته.");if(d.has("linkSeed")&&entitlementFor(restored).mode)openOrchardPlant(restored.id,"");return;}}
+    if(x&&Identity.matchingDhikr(s.items,text,id).some(i=>i.archived))return toast("هذا النص موجود في ذكر سابق؛ أعيدي إضافته لاستعادته.");
     let item = x || { id: uid(), created: today(), plan: plan(today()) };
     if (!x?.fixed) {
       let st = num(d.get("start"), 1),
@@ -834,7 +843,7 @@ function editItem(id) {
   };
 }
 function archive(id) {
-  if (!confirm("حذف الذكر من القائمة مع الاحتفاظ بسجل إنجازاتك؟")) return;
+  if (!confirm("أرشفة الذكر مع الاحتفاظ بسجل إنجازاتك وغرستك؟")) return;
   s.items.find((x) => x.id === id).archived = today();
   dirty(s.items.find((x) => x.id === id));
   closeModal();
@@ -906,7 +915,7 @@ function joinCampaign(id) {
   }
   let c = s.campaigns.find((x) => x.id === id);
   if (!c || today() < c.start || today() > c.end) return;
-  if (account && !active().some((x) => x.text === c.text)) {
+  if (account && !active().some((x) => Identity.dhikrKey(x.text)===Identity.dhikrKey(c.text))) {
     if (!c.text) return toast("لم يتم تحديد ذكر المبادرة");
     const item = {
       id: uid(),
@@ -915,11 +924,10 @@ function joinCampaign(id) {
       created: today(),
       plan: plan(),
     };
-    s.items.push(item);
-    dirty(item);
+    if(!restoreArchivedDhikr(c.text)){s.items.push(item);dirty(item);}
   }
   let x =
-    active().find((x) => x.text === c.text) ||
+    active().find((x) => Identity.dhikrKey(x.text)===Identity.dhikrKey(c.text)) ||
     active().find(
       (x) => x.id === (id === "friday" ? "sal" : id === "ten" ? "tak" : "sub"),
     ) ||
@@ -931,16 +939,16 @@ function joinCampaign(id) {
   startSession(x.id, id);
 }
 function library() {
-  return `<div class="card"><h2>مكتبة الأذكار</h2><p class="muted">محتوى تجريبي مختصر، يحتاج إلى مراجعة دينية كاملة قبل النشر. الأعداد الشخصية ليست بديلًا عن الأعداد المأثورة.</p>${s.publicItems.map((x) => `<div class="entry row"><div style="flex:1"><h3>${esc(x.text)}</h3><small>${x.fixed ? "عدد ثابت: " + x.fixed : "ذكر مطلق • خطة شخصية مرنة"}</small>${explain(x)}${x.source ? `<p class="muted">${esc(x.source)}</p>` : ""}</div><button class="small" onclick="addLib('${x.id}')">${active().some((i) => i.text === x.text) ? "مضاف" : "إضافة"}</button></div>`).join("")}</div>`;
+  return `<div class="card"><h2>مكتبة الأذكار</h2><p class="muted">محتوى تجريبي مختصر، يحتاج إلى مراجعة دينية كاملة قبل النشر. الأعداد الشخصية ليست بديلًا عن الأعداد المأثورة.</p>${s.publicItems.map((x) => `<div class="entry row"><div style="flex:1"><h3>${esc(x.text)}</h3><small>${x.fixed ? "عدد ثابت: " + x.fixed : "ذكر مطلق • خطة شخصية مرنة"}</small>${explain(x)}${x.source ? `<p class="muted">${esc(x.source)}</p>` : ""}</div><button class="small" onclick="addLib('${x.id}')">${active().some((i) => Identity.dhikrKey(i.text)===Identity.dhikrKey(x.text)) ? "مضاف" : "إضافة"}</button></div>`).join("")}</div>`;
 }
 function addLib(id) {
   let x = s.publicItems.find((i) => i.id === id);
-  if (!x || active().some((i) => i.text === x.text)) {
+  if (!x || active().some((i) => Identity.dhikrKey(i.text)===Identity.dhikrKey(x.text))) {
     toast("الذكر مضاف بالفعل");
     return;
   }
-  s.items.push({ ...x, id: uid(), created: today(), plan: plan(today()) });
-  dirty(s.items.at(-1));
+  const restored=restoreArchivedDhikr(x.text);
+  if(!restored){s.items.push({ ...x, id: uid(), created: today(), plan: plan(today()) });dirty(s.items.at(-1));}
   render();
   toast("أضيف إلى أذكاري بخطة مستقلة");
 }

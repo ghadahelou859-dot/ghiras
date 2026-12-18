@@ -1,3 +1,4 @@
+import {dhikrKey,plantEntitlement} from "./dhikr-identity.js";
 import * as Annual from "./annual-growth.js";
 import {defaultPolicy,regularSpecies,rareSpecies,validOrDefault,plantRules,rulesFor} from "./reward-policy.js";
 // Personal garden cosmetics are deliberately separate from the immutable dhikr
@@ -49,7 +50,7 @@ export function createGarden(date, policy = defaultPolicy) {
   };
 }
 export function dailyActivity(records = {}, extras = {}, goalFor=null) {
-  const result = {}, byPlan = {}, goals = {};
+  const result = {}, byPlan = {}, goals = {}, extraActivity={};
   for (const [d, r] of Object.entries(records)) {
     if (!validDate(d)) continue;
     for (const [id,row] of Object.entries(r || {})) {
@@ -63,17 +64,20 @@ export function dailyActivity(records = {}, extras = {}, goalFor=null) {
     );
   }
   for (const [d, x] of Object.entries(extras)) {
-    if (validDate(d))
-      result[d] =
-        (result[d] || 0) + nonnegative(x?.qty) + nonnegative(x?.others) + nonnegative(x?.manual) + nonnegative(x?.manualOthers);
+    if (validDate(d)){
+      extraActivity[d]=nonnegative(x?.qty)+nonnegative(x?.others)+nonnegative(x?.manual)+nonnegative(x?.manualOthers);
+      result[d]=(result[d]||0)+extraActivity[d];
+    }
   }
   // Non-enumerable: existing aggregate calculations, memory recipes and tests
   // still receive the same civil-date ledger. Per-plan activity is derived only.
   Object.defineProperty(result, "byPlan", {value: byPlan, enumerable:false});
   Object.defineProperty(result, "goals", {value:goals,enumerable:false});
+  Object.defineProperty(result, "extraActivity", {value:extraActivity,enumerable:false});
   return result;
 }
 export function plantActivity(p, activity) {
+  if(p?.source==="reward")return activity?.extraActivity||{};
   if (!p?.planId || !p?.linkedFrom || !activity?.byPlan) return activity;
   const personal = activity.byPlan[p.planId] || {};
   const filtered = {};
@@ -81,12 +85,14 @@ export function plantActivity(p, activity) {
   for (const [d,n] of Object.entries(personal)) if (d >= p.linkedFrom) filtered[d] = n;
   return filtered;
 }
-export function linkPlant(g,id,planId,date) {
+export function linkPlant(g,id,planId,date,options=null) {
   const p=activePlants(g).find(p=>p.id===id);
-  if(!p || p.planId || !planId || !validDate(date) || g.plants.some(x=>x.planId===planId&&x.annual&&!x.annual.companion&&!x.completedOn&&!x.lostOn))return false;
+  if(!p || p.planId || p.source==="reward" || (options&&plantEntitlement(g,options.plan,options.plans).mode!=="basic") || !planId || !validDate(date) || g.plants.some(x=>x.planId===planId&&x.annual&&!x.annual.companion&&!x.completedOn&&!x.lostOn))return false;
   // Keep all historical growth and the current day's activity untouched. The
   // linked plan takes effect tomorrow; never reassign an already linked plant.
-  p.planId=String(planId); p.linkedFrom=plus(date,1); g.revision++;return true;
+  p.planId=String(planId); p.linkedFrom=plus(date,1);
+  if(options){p.source="linked-existing";p.dhikrKey=dhikrKey(options.plan.text);}
+  g.revision++;return true;
 }
 function protectedDays(g, begin, end) {
   return g.vacations.reduce(
@@ -240,42 +246,35 @@ export function reconcile(g, activity, date, goalDone = false, policy=defaultPol
   if (changed) g.revision++;
   return changed;
 }
-export function plant(g, kind, activity, date, id, policy=defaultPolicy, planId=null, annualConfig=null) {
-  if (
-    !species[kind] ||
-    (!g.seeds[kind] && !(annualConfig&&planId&&((!g.plants.some(p=>p.planId===planId)&&!rareSpecies.includes(kind))||(!rareSpecies.includes(kind)&&g.plants.some(p=>p.planId===planId&&p.completedOn&&!p.renewedOn))))) ||
-    (!annualConfig&&activePlants(g).length >= Math.min(cap, g.plots * 6)) ||
-    (annualConfig&&(!planId||!Annual.cycleAvailable(g,planId))) ||
-    !validDate(date) ||
-    date < g.started ||
-    g.plants.some((p) => p.id === id)
-  )
-    return false;
-  // First cycle or completed-cycle renewal may use one free normal seed.
-  // Rare varieties still require previously earned seeds.
-  if(annualConfig&&planId){
-    const prior=g.plants.filter(p=>p.planId===planId&&p.completedOn).sort((a,b)=>b.completedOn.localeCompare(a.completedOn));
-    if(prior.some(p=>p.completedOn>=date))return false;
-    if(!g.seeds[kind]&&!rareSpecies.includes(kind)&&!g.plants.some(p=>p.planId===planId))g.seeds[kind]=1;
-    if(!g.seeds[kind]&&!rareSpecies.includes(kind)&&prior[0]&&!prior[0].renewedOn)g.seeds[kind]=1;
-    if(!g.seeds[kind])return false;
-    if(prior[0]&&!prior[0].renewedOn)prior[0].renewedOn=date;
-  }
-  g.seeds[kind]--;
-  if(annualConfig)g.plots=Math.max(g.plots,Math.ceil((activePlants(g).length+1)/6));
+export function plant(g, kind, activity, date, id, policy=defaultPolicy, planId=null, annualConfig=null, options=null) {
+  if(!Object.hasOwn(species,kind)||!validDate(date)||date<g.started||!id||g.plants.some(p=>p.id===id))return false;
+  let source="legacy",previous=null,key=null;
+  if(annualConfig){
+    const plan=options?.plan||{id:planId,text:"",archived:false};
+    if(!planId||plan.id!==planId)return false;
+    const entitlement=plantEntitlement(g,plan,options?.plans||[]);
+    source=entitlement.mode;previous=entitlement.previous;key=dhikrKey(plan.text);
+    if(!source)return false;
+    if(source==="renewal"&&previous.completedOn>=date)return false;
+    if((source==="basic"||source==="renewal")&&rareSpecies.includes(kind))return false;
+    if(source==="replacement"&&!(g.seeds[kind]>0))return false;
+  }else if(options?.source==="reward"){
+    if(planId||!(g.seeds[kind]>0))return false;
+    source="reward";
+  }else if(!(g.seeds[kind]>0)||activePlants(g).length>=Math.min(cap,g.plots*6))return false;
+  // Free entitlement and earned seed inventory are independent. Renewal
+  // consumes the previous completed plant entitlement, not a seed.
+  if(["legacy","reward","replacement"].includes(source))g.seeds[kind]--;
+  if(source==="renewal")previous.renewedOn=date;
+  if(annualConfig||source==="reward")g.plots=Math.max(g.plots,Math.ceil((activePlants(g).length+1)/6));
   g.plants.push({
-    id,
-    species: kind,
-    planted: date,
-    baseline: (planId && activity.byPlan ? activity.byPlan[planId]?.[date] : activity[date]) || 0,
-    ...(planId ? {planId:String(planId),linkedFrom:date} : {}),
-    ...(annualConfig ? {annual:{number:Annual.nextCycle(g,planId),from:date,rules:Annual.pinAnnual(annualConfig)},harvestCount:0}:{}),
-    watered: null,
-    fertilizer: 0,
-    rules:plantRules(policy),
+    id,species:kind,planted:date,source,
+    baseline:(source==="reward"?activity.extraActivity?.[date]:planId&&activity.byPlan?activity.byPlan[planId]?.[date]:activity[date])||0,
+    ...(planId?{planId:String(planId),linkedFrom:date,...(key?{dhikrKey:key}:{})}:{}),
+    ...(annualConfig?{annual:{number:Annual.nextCycle(g,planId),from:date,rules:Annual.pinAnnual(annualConfig)},harvestCount:0}:{}),
+    watered:null,fertilizer:0,rules:plantRules(policy),
   });
-  g.history.push({ day: date, type: "planted", species: kind,id });
-  g.revision++;
+  g.history.push({day:date,type:"planted",species:kind,id,source});g.revision++;
   return true;
 }
 export function act(g, id, action, activity, date, goalDone = false) {

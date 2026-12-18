@@ -6,6 +6,7 @@ import { createClient } from "@supabase/supabase-js";
 import { zipSync, strToU8 } from "fflate";
 import { drawGarden } from "./garden.js";
 import * as rewards from "./reward-policy.js";
+import * as identity from "./dhikr-identity.js";
 import * as annual from "./annual-growth.js";
 import * as life from "./garden-life.js";
 if (Capacitor.isNativePlatform()) clearOldExports();
@@ -36,6 +37,7 @@ window.Ghiras = {
   drawGarden,
   life,
   annual,
+  identity,
   rewards,
   connectionCheck,
   calendar,

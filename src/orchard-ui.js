@@ -32,27 +32,41 @@ function openOrchard(mode="personal",kind="olive"){
  orchardKind=kind;orchardMode=mode;orchardSelected="";orchardIndex=0;orchardPose=null;orchardResetPose=true;orchardNeedsScroll=true;
  go("orchard");
 }
+const entitlementFor=(plan)=>Identity.plantEntitlement(careState(),plan,s.items);
+const entitlementLabel={basic:"غرسة أساسية مجانية",renewal:"تجديد سنوي مجاني",replacement:"غرسة بديلة من المخزن"};
+function freeLinkSummary(){
+ const n=active().filter(x=>entitlementFor(x).mode==="basic").length;
+ return n?`<div class="row wrap"><small>لديك ${fmt(n)} غرسات أساسية مجانية لم ترتبط بعد.</small><button class="small primary" onclick="openOrchardPlant('','')">ربط أذكاري بغرسات مجانية</button></div>`:"";
+}
 function openOrchardPlant(preselected="",kind="olive"){
- const g=careState();
  if(account&&(!s.gardenRemoteReady||s.gardenConflict)){sync();return toast("انتظري مزامنة الحديقة قبل الزراعة.");}
- const list=active().filter(x=>!g||Annual.cycleAvailable(g,x.id));
- if(preselected&&!list.some(x=>x.id===preselected))return toast("لديك غرسة في الدورة الحالية. عند اكتمالها أو فقدها يمكنك زراعة دورة أخرى.");
- const available=Object.entries(Life.species).filter(([k])=>!Rewards.rareSpecies.includes(k)||g?.seeds[k]>0);
- modal(`<form id="olivePlantForm"><h2>${kind==="olive"?"زراعة زيتونة":"زراعة غرسة جديدة"}</h2><p>تتقدم غرسة واحدة لكل ذكر بمقدار الهدف المحقق يوميًا، وتبقى الأشجار المعمّرة في بساتينها. يمكن اختيار أي نوع نبات متاح.</p><label>الذكر المرتبط<select name="plan" required>${list.length?'<option value="">اختاري ذكرًا شخصيًا</option>'+list.map(x=>`<option value="${esc(x.id)}" ${x.id===preselected?"selected":""}>${esc(x.text)}</option>`).join(""):'<option value="">لا توجد دورة متاحة</option>'}</select></label><label>نوع الغرسة<select name="kind" required>${available.map(([k,v])=>`<option value="${k}" ${kind===k?"selected":""}>${v.name}${g?.seeds[k]?" · "+fmt(g.seeds[k])+" بذور":""}</option>`).join("")}</select></label><p class="muted">بذرة عادية مجانية لأول دورة ولتجديد دورة مكتملة؛ الأنواع النادرة من المكافآت.</p><button type="submit" class="primary" ${list.length?"":"disabled"}>${kind==="olive"?"ازرعي في بستان الزيتون":"ازرعي في البستان المناسب"}</button>${!list.length?'<button type="button" onclick="closeModal();go(\'adhkar\')">العودة للأذكار</button>':""}<button type="button" onclick="closeModal()">إلغاء</button><p role="status" id="plantStatus"></p></form>`);
- $("olivePlantForm").elements.kind.onchange=e=>{$("olivePlantForm").querySelector("button[type=submit]").textContent=e.target.value==="olive"?"ازرعي في بستان الزيتون":"ازرعي في البستان المناسب";};
- $("olivePlantForm").onsubmit=e=>{
-  e.preventDefault();const id=e.target.elements.plan.value,chosen=e.target.elements.kind.value;
-  if(!active().some(x=>x.id===id)||!Life.species[chosen])return $("plantStatus").textContent="اختاري ذكرًا ونباتًا من القائمة.";
+ const list=active().filter(x=>entitlementFor(x).mode);
+ if(preselected&&!list.some(x=>x.id===preselected))return toast("هذا الذكر مرتبط بغرسة بالفعل. لا يتكرر الحق المجاني.");
+ modal(`<form id="olivePlantForm"><h2>اختيار غرسة</h2><p>لكل ذكر شخصي غرسة أساسية مجانية من اختيارك، مستقلة عن بذور المكافآت.</p><label>الذكر المرتبط<select name="plan" required><option value="">اختاري ذكرًا شخصيًا</option>${list.map(x=>`<option value="${esc(x.id)}" ${x.id===preselected?"selected":""}>${esc(x.text)} · ${entitlementLabel[entitlementFor(x).mode]}</option>`).join("")}</select></label><label>نوع الغرسة<select name="kind" required></select></label><p id="plantMode" class="muted"></p><button type="submit" class="primary" disabled>ازرعي في البستان المناسب</button><button type="button" onclick="closeModal()">إلغاء</button><p role="status" id="plantStatus"></p></form>`);
+ const f=$("olivePlantForm");
+ function fill(){
+  const plan=active().find(x=>x.id===f.elements.plan.value), mode=entitlementFor(plan).mode;
+  const chosen=f.elements.kind.value||kind,g=careState();
+  const available=Object.entries(Life.species).filter(([k])=>mode==="replacement"?g?.seeds[k]>0:!Rewards.rareSpecies.includes(k));
+  f.elements.kind.innerHTML=available.map(([k,v])=>`<option value="${k}" ${chosen===k?"selected":""}>${v.name} · ${Annual.orchardNames[Annual.orchardGroup(k)]}</option>`).join("");
+  $("plantMode").textContent=mode?entitlementLabel[mode]+(mode==="replacement"?" — تحتاجين بذرة إضافية بعد فقد الغرسة.":" — لن تُخصم أي بذرة من مخزنك."):"اختاري ذكرًا له حق متاح.";
+  f.querySelector("button[type=submit]").disabled=!mode||!available.length;
+ }
+ f.elements.plan.onchange=fill;fill();
+ f.onsubmit=e=>{
+  e.preventDefault();const id=f.elements.plan.value,chosen=f.elements.kind.value,plan=active().find(x=>x.id===id);
+  if(!plan||!Life.species[chosen])return $("plantStatus").textContent="اختاري ذكرًا ونباتًا من القائمة.";
   const created=!careState(),garden=careState()||Life.createGarden(today(),rewardPolicy()),newId=uid();
-  if(!Life.plant(garden,chosen,careActivity(),today(),newId,rewardPolicy(),id,annualRules()))return $("plantStatus").textContent="الغرسة غير متاحة؛ تحققي من البذور والدورة الحالية.";
+  if(!Life.plant(garden,chosen,careActivity(),today(),newId,rewardPolicy(),id,annualRules(),{plan,plans:s.items}))return $("plantStatus").textContent="الغرسة غير متاحة؛ تحققي من الاستحقاق والبذور.";
   if(created)s.gardenCare=garden;
   gardenChanged();closeModal();openOwnedOlive(newId);toast("زُرعت غرسة في "+Annual.orchardNames[Annual.orchardGroup(chosen)]);
  };
 }
 function orchardLink(id){
- const p=allOrchardPlants().find(x=>x.id===id);if(!p||p.planId)return;
- modal(`<form id="oliveLinkForm"><h2>ربط الغرسة بذكر</h2><p>يبقى نمو الغرسة السابق محفوظًا. يبدأ الربط الجديد غدًا دون تعديل سجلك.</p><label>الذكر<select required name="plan"><option value="">اختاري ذكرًا</option>${active().filter(x=>Annual.cycleAvailable(careState(),x.id)).map(x=>`<option value="${esc(x.id)}">${esc(x.text)}</option>`).join("")}</select></label><button type="submit" class="primary">حفظ الربط</button><button type="button" onclick="closeModal()">إلغاء</button></form>`);
- $("oliveLinkForm").onsubmit=e=>{e.preventDefault();if(active().some(x=>x.id===e.target.plan.value)&&Life.linkPlant(careState(),id,e.target.plan.value,today())){gardenChanged();closeModal();render();toast("تم حفظ الربط، ويبدأ أثره غدًا.");}};
+ const p=allOrchardPlants().find(x=>x.id===id);if(!p||p.planId||p.source==="reward")return;
+ if(account&&(!s.gardenRemoteReady||s.gardenConflict))return toast("انتظري مزامنة الحديقة.");
+ modal(`<form id="oliveLinkForm"><h2>ربط غرسة موجودة بذكر</h2><p>يبقى نمو الغرسة السابق محفوظًا. الربط يحتسب كالغرسة الأساسية للذكر ويبدأ غدًا.</p><label>الذكر<select required name="plan"><option value="">اختاري ذكرًا</option>${active().filter(x=>entitlementFor(x).mode==="basic").map(x=>`<option value="${esc(x.id)}">${esc(x.text)}</option>`).join("")}</select></label><button type="submit" class="primary">حفظ الربط</button><button type="button" onclick="closeModal()">إلغاء</button></form>`);
+ $("oliveLinkForm").onsubmit=e=>{e.preventDefault();const plan=active().find(x=>x.id===e.target.plan.value);if(plan&&Life.linkPlant(careState(),id,plan.id,today(),{plan,plans:s.items})){gardenChanged();closeModal();render();toast("تم حفظ الربط، ويبدأ أثره غدًا.");}else toast("لا يوجد استحقاق متاح لهذا الذكر.");};
 }
 function orchardPage(){
  if(orchardKind!=="olive")return otherOrchardPage();
@@ -72,8 +86,8 @@ function orchardDetail(){
  const rules=Rewards.rulesFor(p),decay=p.annual&&!p.annual.companion?Annual.annualPolicy(p.annual.rules).decay:rules.decay;
  const allow={water:preview||hasActivity&&p.watered!==today(),fertilize:preview||hasActivity&&goalDone&&p.fertilized!==today(),harvest:(preview||hasActivity&&goalDone)&&p.level===4&&(!p.harvested||day(today())-day(p.harvested)>=rules.harvestInterval),rescue:preview||hasActivity&&Life.plantHealth(careState(),p,careActivity(),shift(today(),-1)).inactive>=decay[1]&&p.rescued!==today()};
  return `<div class="orchard-detail-top"><div><b>${esc(orchardName(p))}</b><small>${p.label||Life.stages[p.level]} • ${healthNames[p.status]||"بخير"}</small></div><b>${Math.round(p.health)}%</b></div>${bar(p.health)}
- <div class="orchard-action-grid">${[["water","ري"],["fertilize","تسميد"],["harvest","حصاد"],["rescue","إنقاذ"]].map(([id,name])=>`<button onclick="orchardCareAction('${id}')" ${allow[id]?"":"disabled"}>${name}</button>`).join("")}</div>${!preview&&!p.planId?`<button class="ghost" onclick="orchardLink('${esc(p.id)}')">ربط بذكر شخصي</button>`:""}${!preview&&!hasActivity?"<small>سجّلي الذكر المرتبط أولًا لتتاح العناية.</small>":""}${preview?"":`<details class="plant-record"><summary>لوحة الغرسة · ${p.completedOn?"معمّرة":"دورة "+(p.annual?.number||1)}</summary>
- <dl><dt>النبات</dt><dd>${esc(Life.species[p.species].name)}</dd><dt>الذكر</dt><dd>${esc(plan?.text||"ذكر محفوظ")}</dd><dt>تاريخ الزراعة</dt><dd>${esc(p.planted)}</dd><dt>العمر</dt><dd>${Annual.ageDays(p.planted,today())} يوم</dd><dt>الحصاد</dt><dd>${p.harvestCount||0} مواسم</dd>${p.progress?`<dt>التقدم</dt><dd>${p.progress.earnedDays.toFixed(2)} / ${Annual.annualPolicy(p.annual.rules).duration} يوم إنجاز</dd><dt>أيام الذكر</dt><dd>${fmt(p.progress.days)}</dd><dt>أذكار الدورة</dt><dd>${fmt(p.progress.count)}</dd>`:""}${p.completedOn?`<dt>اكتمال الدورة</dt><dd>${esc(p.completedOn)}</dd>`:""}</dl>${p.progress?bar(p.progress.pct):""}<button onclick="renameOrchardPlant()">تسمية الغرسة</button>${p.completedOn&&plan&&Annual.cycleAvailable(careState(),p.planId)?`<button class="primary" onclick="openOrchardPlant('${esc(p.planId)}','${p.species}')">زراعة دورة جديدة</button>`:""}</details>`}`;
+ <div class="orchard-action-grid">${[["water","ري"],["fertilize","تسميد"],["harvest","حصاد"],["rescue","إنقاذ"]].map(([id,name])=>`<button onclick="orchardCareAction('${id}')" ${allow[id]?"":"disabled"}>${name}</button>`).join("")}</div>${!preview&&!p.planId&&p.source!=="reward"?`<button class="ghost" onclick="orchardLink('${esc(p.id)}')">ربط بذكر شخصي</button>`:""}${!preview&&!hasActivity?"<small>سجّلي الذكر المرتبط أولًا لتتاح العناية.</small>":""}${preview?"":`<details class="plant-record"><summary>لوحة الغرسة · ${p.completedOn?"معمّرة":"دورة "+(p.annual?.number||1)}</summary>
+ <dl><dt>النبات</dt><dd>${esc(Life.species[p.species].name)}</dd><dt>الذكر</dt><dd>${esc(plan?.text||(p.source==="reward"?"غرسة مكافأة مستقلة":"ذكر محفوظ"))}</dd><dt>مصدر الغرسة</dt><dd>${esc(entitlementLabel[p.source]||(p.source==="reward"?"بذرة مكافأة":"غرسة سابقة"))}</dd><dt>تاريخ الزراعة</dt><dd>${esc(p.planted)}</dd><dt>العمر</dt><dd>${Annual.ageDays(p.planted,today())} يوم</dd><dt>الحصاد</dt><dd>${p.harvestCount||0} مواسم</dd>${p.progress?`<dt>التقدم</dt><dd>${p.progress.earnedDays.toFixed(2)} / ${Annual.annualPolicy(p.annual.rules).duration} يوم إنجاز</dd><dt>أيام الذكر</dt><dd>${fmt(p.progress.days)}</dd><dt>أذكار الدورة</dt><dd>${fmt(p.progress.count)}</dd>`:""}${p.completedOn?`<dt>اكتمال الدورة</dt><dd>${esc(p.completedOn)}</dd>`:""}</dl>${p.progress?bar(p.progress.pct):""}<button onclick="renameOrchardPlant()">تسمية الغرسة</button>${p.completedOn&&plan&&entitlementFor(plan).mode==="renewal"?`<button class="primary" onclick="openOrchardPlant('${esc(p.planId)}','${p.species}')">زراعة دورة جديدة</button>`:""}</details>`}`;
 }
 function focusOrchardViewport(){if(matchMedia("(max-width: 660px)").matches)document.querySelector(".orchard-viewport")?.scrollIntoView({block:"center",behavior:"instant"});}
 function orchardChoose(id,approach=false){if(!orchardPlants().some(p=>p.id===id))return;orchardSelected=id;orchardScene?.select(id,approach);if(approach)focusOrchardViewport();if($("orchardDetail"))$("orchardDetail").innerHTML=orchardDetail();document.querySelectorAll("[data-olive-id]").forEach(b=>b.classList.toggle("selected",b.dataset.oliveId===id));}
@@ -113,9 +127,9 @@ async function mountOrchard(){
  }
 }
 function orchardLinkedThumbnail(planId,plants=allOrchardPlants()){
- const list=plants.filter(p=>p.planId===planId),p=list.find(x=>!x.completedOn&&!x.annual?.companion)||list.at(-1);
- if(!p)return `<button class="small ghost" onclick="openOrchardPlant('${esc(planId)}','')">اختاري غرسة</button>`;
- return `<div class="linked-orchard"><button class="small olive-thumb" onclick="openOwnedOlive('${esc(p.id)}')">${p.species==="olive"?`<img alt="" src="./assets/orchard/olive-stage-${p.level}.jpg">`:""}<span>${Life.species[p.species].name} · ${p.label||Life.stages[p.level]}<small>${Annual.orchardNames[Annual.orchardGroup(p.species)]} • ${Annual.ageDays(p.planted,today())} يوم</small>${p.progress?`<small>${p.progress.earnedDays.toFixed(2)} من ${Annual.annualPolicy(p.annual.rules).duration} يوم إنجاز</small>`:""}</span></button>${p.completedOn&&Annual.cycleAvailable(careState(),planId)?`<button class="small primary" onclick="openOrchardPlant('${esc(planId)}','${p.species}')">ازرعي دورة جديدة</button>`:""}${list.filter(x=>x.completedOn).length?`<small>${fmt(list.filter(x=>x.completedOn).length)} غرسات معمّرة محفوظة</small>`:""}</div>`;
+ const plan=s.items.find(x=>x.id===planId),mode=entitlementFor(plan).mode,list=plants.filter(p=>p.planId===planId),p=list.find(x=>!x.completedOn&&!x.annual?.companion)||list.at(-1);
+ if(!p)return mode?`<button class="small ghost" onclick="openOrchardPlant('${esc(planId)}','')">${entitlementLabel[mode]}</button>`:"<small>سبق ربط هذا الذكر بغرسة محفوظة.</small>";
+ return `<div class="linked-orchard"><button class="small olive-thumb" onclick="openOwnedOlive('${esc(p.id)}')">${p.species==="olive"?`<img alt="" src="./assets/orchard/olive-stage-${p.level}.jpg">`:""}<span>${Life.species[p.species].name} · ${p.label||Life.stages[p.level]}<small>${Annual.orchardNames[Annual.orchardGroup(p.species)]} • ${Annual.ageDays(p.planted,today())} يوم</small>${p.progress?`<small>${p.progress.earnedDays.toFixed(2)} من ${Annual.annualPolicy(p.annual.rules).duration} يوم إنجاز</small>`:""}</span></button>${mode==="renewal"?`<button class="small primary" onclick="openOrchardPlant('${esc(planId)}','${p.species}')">ازرعي دورة جديدة</button>`:""}${list.filter(x=>x.completedOn).length?`<small>${fmt(list.filter(x=>x.completedOn).length)} غرسات معمّرة محفوظة</small>`:""}</div>`;
 }
 function openPlanOlive(planId){const list=allOrchardPlants().filter(p=>p.planId===planId),p=list.find(x=>!x.completedOn)||list.at(-1);if(p)openOwnedOlive(p.id);}
 function openOwnedOlive(id){
