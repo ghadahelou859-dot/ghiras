@@ -22,6 +22,8 @@ function switchUser(id) {
   adminRows = {};
   reportRows = [];
   shareNumbers = false;
+  for (const view of Object.values(gardenViews))
+    Object.assign(view, { angle: 0, zoom: 1, index: 0 });
   historyMonth = "";
   period = "all";
   $("modal").replaceChildren();

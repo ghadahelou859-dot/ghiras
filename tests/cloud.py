@@ -4,6 +4,7 @@ from functools import partial
 from threading import Thread
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import json
 import time
 import uuid
@@ -55,7 +56,7 @@ def api(route):
     elif name == 'ghiras_totals':
         result = {'total': 1}
     elif name == 'ghiras_report':
-        result = {'users': 5, 'manual': 9, 'counter': 1}
+        result = {'users': 5, 'manual': 9, 'counter': 1, 'participants': 1, 'individuals': [{'code':'ab1234567890cdef','manual':9,'counter':1,'active_days':4,'streak':2}]}
     else:
         result = []
     route.fulfill(status=200, content_type='application/json', body=json.dumps(result))
@@ -67,7 +68,7 @@ with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(S
     subprocess.run(['node_modules/.bin/esbuild','src/vendor.js','--bundle',
                     '--define:GHIRAS_KEY="sb_publishable_mock"',f'--outfile={bundle}'],check=True)
     with sync_playwright() as p:
-        browser=p.chromium.launch(executable_path='/usr/bin/chromium')
+        browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"))
         c=browser.new_context(service_workers='block',viewport=dict(width=390,height=844))
         c.route('https://**/*',api)
         c.route('**/dist/app.js',lambda route:route.fulfill(path=bundle))
@@ -129,6 +130,8 @@ with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), partial(S
             page.evaluate('sync()')
             page.evaluate("go('admin')")
             page.wait_for_selector('.actions')
+            page.get_by_text('ab1234567890cdef',exact=True).wait_for()
+            assert page.locator('.member-list').get_by_text('الاستمرار:',exact=False).count()==1
             with page.expect_download() as download:
                 page.get_by_text('Excel').click()
             file=Path(tmp)/'report.xlsx'

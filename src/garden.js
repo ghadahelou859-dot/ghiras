@@ -9,6 +9,9 @@ import {
   CylinderGeometry,
   IcosahedronGeometry,
   DoubleSide,
+  SphereGeometry,
+  TorusGeometry,
+  ConeGeometry,
 } from "three";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 
@@ -21,7 +24,16 @@ const landscapes = {
   winter: [0x819d8e, "#c4d6e6", "#f8f8ef"],
 };
 // Render true 3D geometry once per scene. No WebGL context or animation loop.
-export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
+export function drawGarden(
+  slot,
+  plants,
+  night,
+  theme = {},
+  season = "spring",
+  view = {},
+) {
+  const angle = ((view.angle || 0) * Math.PI) / 180;
+  const zoom = Math.max(0.8, Math.min(1.5, view.zoom || 1));
   const list = plants.slice(0, 15);
   const key = JSON.stringify([
     list.map(({ type, level, dry }) => [type, level, dry]),
@@ -31,6 +43,9 @@ export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
     theme.roses,
     theme.crown,
     theme.bloom,
+    theme.icon,
+    angle,
+    zoom,
   ]);
   if (cached?.key === key) {
     slot.replaceWith(cached.sky.cloneNode(true));
@@ -39,8 +54,14 @@ export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
   const [ground, top, horizon] = landscapes[season] || landscapes.spring;
   const scene = new Scene(),
     camera = new OrthographicCamera(-7, 7, 3.3, -3.3, 0.1, 80);
-  camera.position.set(5, 8, 17);
-  camera.lookAt(0, 1, 0);
+  camera.position.set(
+    18 * Math.sin(angle + 0.28),
+    8.8,
+    18 * Math.cos(angle + 0.28),
+  );
+  camera.zoom = zoom;
+  camera.updateProjectionMatrix();
+  camera.lookAt(0, 0.8, 0);
   const renderer = new SVGRenderer();
   renderer.setSize(980, 462);
   const sky = renderer.domElement;
@@ -50,6 +71,8 @@ export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
   light.position.set(-5, 10, 4);
   scene.add(light, new AmbientLight(night ? 0x929dd6 : 0xfffbee, 0.64));
   const pebble = new IcosahedronGeometry(1, 0),
+    crown = new IcosahedronGeometry(1, 1),
+    sphere = new SphereGeometry(1, 10, 8),
     stem = new CylinderGeometry(0.68, 1, 1, 8);
   function shape(parent, geo, color, x, y, z, w, h, d, angle = 0) {
     const mesh = new Mesh(
@@ -62,17 +85,74 @@ export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
     parent.add(mesh);
     return mesh;
   }
-  shape(scene, stem, 0x82604b, 0, -0.68, 0, 6.05, 1, 4.8);
-  shape(scene, pebble, ground, 0, -0.29, 0, 6.25, 0.55, 4.35);
+  shape(
+    scene,
+    new CylinderGeometry(1, 0.88, 1, 48),
+    0xc4aa86,
+    0,
+    -0.66,
+    0,
+    6.1,
+    0.75,
+    4.45,
+  );
+  shape(
+    scene,
+    new CylinderGeometry(1, 1, 1, 48),
+    ground,
+    0,
+    -0.19,
+    0,
+    6.14,
+    0.22,
+    4.5,
+  );
+  const path = new Mesh(
+    new TorusGeometry(1, 0.055, 5, 48),
+    new MeshLambertMaterial({ color: 0xe6d6ae }),
+  );
+  path.rotation.x = -Math.PI / 2;
+  path.scale.set(5.4, 3.75, 1);
+  path.position.y = -0.035;
+  scene.add(path);
+  // Small decorative pool, independent of achievement counts.
+  shape(scene, sphere, 0xc8b696, -4.56, 0.02, 0.1, 0.81, 0.12, 0.82);
+  shape(scene, sphere, 0x80b7c1, -4.56, 0.1, 0.1, 0.68, 0.05, 0.68);
+  const rim = new Mesh(
+    new TorusGeometry(0.69, 0.055, 6, 24),
+    new MeshLambertMaterial({ color: 0xf5e6cd }),
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(-4.56, 0.13, 0.1);
+  scene.add(rim);
+  if (theme.icon === "🌙") {
+    for (const side of [-1, 1]) {
+      const x = side * 4.65,
+        z = 2;
+      shape(scene, stem, 0x765b38, x, 0.43, z, 0.075, 0.84, 0.075);
+      shape(scene, sphere, 0xffca67, x, 0.97, z, 0.2, 0.25, 0.2);
+      shape(
+        scene,
+        new ConeGeometry(1, 1, 6),
+        0xa88142,
+        x,
+        1.21,
+        z,
+        0.25,
+        0.25,
+        0.25,
+      );
+    }
+  }
   for (let i = 0; i < 36; i++) {
     const a = (2 * Math.PI * i) / 36;
     shape(
       scene,
       pebble,
       i % 2 ? 0xd6c69b : 0xf0dfbe,
-      5.05 * Math.cos(a),
+      5.79 * Math.cos(a),
       -0.12,
-      3.23 * Math.sin(a),
+      4.08 * Math.sin(a),
       0.36,
       0.2,
       0.26,
@@ -90,8 +170,8 @@ export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
     );
     scene.add(g);
     shape(g, pebble, 0x788052, 0, 0, 0, 0.65, 0.09, 0.47);
-    const h = 0.43 + level * 0.49,
-      leaf = dry ? 0xaca16d : theme.leaves || "#547940";
+    const h = 0.31 + level * 0.53,
+      leaf = dry ? 0xaca16d : theme.leaves || "#6c936b";
     shape(g, stem, 0x846342, 0, h / 2, 0, 0.105, h, 0.105);
     const palm = type === "palm",
       rose = type === "flower";
@@ -125,20 +205,36 @@ export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
         );
       return;
     }
+    if (level === 0) {
+      for (const side of [-1, 1])
+        shape(
+          g,
+          crown,
+          leaf,
+          side * 0.13,
+          h,
+          0,
+          0.24,
+          0.095,
+          0.12,
+          side * 0.48,
+        );
+      return;
+    }
     const petals = rose && theme.bloom === "مزدوجة" ? 10 : palm ? 7 : 5;
     for (let j = 0; j < petals; j++) {
       const a = (j * 2 * Math.PI) / petals,
         r = level === 0 ? 0.17 : palm ? 0.46 : rose ? 0.19 : 0.32;
       const m = shape(
         g,
-        pebble,
+        palm ? crown : sphere,
         rose && level > 1 && !dry ? theme.roses || "#db826d" : leaf,
         r * Math.cos(a),
         h + (j % 2) * r * 0.43,
         r * Math.sin(a),
-        r * 1.45,
-        palm ? 0.12 : r * 1.38,
-        r * 0.92,
+        r * (palm ? 2.05 : 1.45),
+        palm ? 0.085 : r * 1.16,
+        r * (palm ? 0.5 : 0.92),
         palm ? -0.28 : 0.33,
       );
       m.rotation.order = "YXZ";
@@ -158,8 +254,20 @@ export function drawGarden(slot, plants, night, theme = {}, season = "spring") {
           0.11,
           side * 0.18,
         );
-    if (level === 3)
-      shape(g, pebble, 0xe9bc54, 0, h + 0.28, 0.16, 0.16, 0.16, 0.16);
+    if (rose && level >= 2)
+      shape(g, sphere, 0xe3b866, 0, h + 0.085, 0, 0.13, 0.12, 0.13);
+    if (type === "tree" && level >= 2)
+      shape(
+        g,
+        crown,
+        dry ? 0xb4a46c : 0x92ae73,
+        0,
+        h + 0.26,
+        0,
+        0.44,
+        0.42,
+        0.44,
+      );
   });
   renderer.render(scene, camera);
   sky.style.background = night

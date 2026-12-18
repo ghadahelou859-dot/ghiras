@@ -4,6 +4,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from playwright.sync_api import sync_playwright
+import os
 import plistlib
 
 BRIDGE = """
@@ -28,7 +29,7 @@ bundles = {
 }
 assert not plistlib.loads(Path("ios/App/App/PrivacyInfo.xcprivacy").read_bytes())["NSPrivacyTracking"]
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path="/usr/bin/chromium")
+    browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"))
     for platform, (root, setup) in bundles.items():
         for file in Path("www").rglob("*"):
             if file.is_file():

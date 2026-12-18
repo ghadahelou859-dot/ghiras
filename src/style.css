@@ -1,8 +1,8 @@
 :root {
-  --green: #465933;
-  --leaf: #628767;
-  --sage: #e6eddf;
-  --cream: #faf7ed;
+  --green: #426b80;
+  --leaf: #8fae9b;
+  --sage: #dceaf0;
+  --cream: #f6f3eb;
   --paper: #fffdf8;
   --ink: #253e34;
   --muted: #6a786c;
@@ -396,7 +396,7 @@ small,
   transform: translateX(-50%);
   max-width: 90%;
   border-radius: 13px;
-  background: #465933;
+  background: #426b80;
   color: white;
   padding: 10px 18px;
   z-index: 20;
@@ -681,4 +681,47 @@ small,
 }
 #extra .actions {
   flex-wrap: wrap;
+}
+
+.garden-controls {
+  padding: 8px 12px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+.garden-tools,
+.garden-paging {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.garden-tools button,
+.garden-paging button {
+  min-width: 42px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.garden-paging span {
+  font-size: 12px;
+  color: var(--muted);
+  flex: 1;
+  text-align: center;
+}
+.garden-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.member-list {
+  max-height: 420px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.member-list .entry {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  margin: 6px 0;
 }

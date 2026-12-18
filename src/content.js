@@ -135,14 +135,15 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) remind();
 });
 const palette = {
-  green: "#465933",
-  cream: "#faf7ed",
+  green: "#426B80",
+  cream: "#F6F3EB",
   leaves: "#547940",
   roses: "#db826d",
 };
 const fonts = ["Tahoma", "Arial", "serif", "system-ui"];
 function applyTheme(config = {}) {
   theme = {
+    icon: config.icon,
     crown: config.crown === "مخروطي" ? "مخروطي" : "مستدير",
     bloom: config.bloom === "مزدوجة" ? "مزدوجة" : "بسيطة",
   };
@@ -297,6 +298,9 @@ async function loadAdmin() {
       reportRows
         .map(([k, v]) => `<p class="row">${k}<b>${v ?? "—"}</b></p>`)
         .join("") +
+      (Array.isArray(report.individuals)
+        ? `<section class="manage"><h3>متابعة المشتركين بموافقتهم</h3><p>رموز خاصة بالإدارة دون أسماء أو بريد. الأعداد وآخر استمرار ضمن 30 يومًا، دون الأذكار الإضافية. ${report.participants > report.individuals.length ? "عرض أول " + fmt(report.individuals.length) + " من " + fmt(report.participants) + " نشطًا." : ""}</p><div class="member-list">${report.individuals.map((m) => `<div class="entry"><b dir="ltr">${esc(m.code)}</b><div class="row wrap"><small>العداد: ${fmt(m.counter)} · يدوي: ${fmt(m.manual)}</small><small>أيام النشاط: ${fmt(m.active_days)} · الاستمرار: ${fmt(m.streak)}</small></div></div>`).join("") || "<p>لا توجد موافقات نشطة حتى الآن.</p>"}</div></section>`
+        : "") +
       '<div class="actions"><button onclick="excel()">Excel</button><button onclick="window.print()">حفظ PDF بالطباعة</button></div><section class="manage">' +
       Object.entries(sections)
         .map(

@@ -276,7 +276,7 @@ function plants() {
             : t
               ? 1
               : 0,
-      dry: !!last && day(today()) - day(last) >= 2,
+      dry: day(today()) - day(last || x.created) >= 2,
       text: x.text,
     };
   });
@@ -505,40 +505,131 @@ function render() {
   )();
   showExtra();
   save();
-  const svg = document.querySelector(".garden > svg");
-  if (svg && page === "home")
-    Ghiras.drawGarden(
-      svg,
-      plants().map((x) => ({
-        ...x,
-        type: s.style === "mixed" ? x.type : s.style,
-      })),
-      night(),
-      theme,
-      season(),
-    );
-  if (svg && page === "community") {
-    const n = account ? s.totals?.total || 0 : 785420 + aggregate().shared;
-    Ghiras.drawGarden(
-      svg,
-      Array.from(
-        { length: Math.min(15, 3 + Math.floor(n / 1000)) },
-        (_, i) => ({
-          type: ["tree", "palm", "flower"][i % 3],
-          level: Math.min(3, Math.ceil(n / 100)),
-        }),
-      ),
-      night(),
-      theme,
-      season(),
-    );
-  }
+  if (["home", "community"].includes(page)) renderGarden();
   if (page === "admin" && canManage) loadAdmin();
   if (page === "settings" && account) {
     document.querySelectorAll("#view .card").forEach((el) => {
       if (/اختبار مرور الأيام|بيانات التجربة/.test(el.textContent)) el.remove();
     });
   }
+}
+// Render at most 12 plants per viewport, even with very large achievements.
+const gardenViews = {
+  home: { angle: 0, zoom: 1, index: 0 },
+  community: { angle: 0, zoom: 1, index: 0 },
+};
+const gardenPageSize = 12;
+function gardenCollection() {
+  if (page === "home")
+    return plants().map((x) => ({
+      ...x,
+      type: s.style === "mixed" || x.type === "water" ? x.type : s.style,
+    }));
+  const n = account
+    ? Number(s.totals?.total || 0)
+    : 785420 + aggregate().shared;
+  if (!n) return [];
+  const count = 1 + Math.floor(n / 1000);
+  return ["tree", "palm", "flower"]
+    .map((type, i) => ({
+      type,
+      level: Math.min(3, Math.ceil(n / 100)),
+      n: Math.floor((count + 2 - i) / 3),
+    }))
+    .filter((x) => x.n > 0);
+}
+function gardenSlice(list, index, size = gardenPageSize) {
+  let offset = index * size,
+    out = [];
+  // Distribute species round by round. Binary search skips whole rounds on
+  // large gardens without allocating any of the preceding meshes.
+  const before = (round) => list.reduce((n, p) => n + Math.min(p.n, round), 0);
+  let lo = 0,
+    hi = list.reduce((n, p) => Math.max(n, p.n), 0);
+  if (offset >= before(hi)) return out;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi + 1) / 2);
+    if (before(mid) <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  offset -= before(lo);
+  for (
+    let round = lo;
+    out.length < size && round < list.reduce((n, p) => Math.max(n, p.n), 0);
+    round++
+  ) {
+    for (const p of list) {
+      if (p.n <= round) continue;
+      if (offset > 0) {
+        offset--;
+        continue;
+      }
+      out.push({
+        ...p,
+        n: 1,
+        level: round ? Math.max(1, p.level - 1) : p.level,
+      });
+      if (out.length === size) break;
+    }
+  }
+  return out;
+}
+function renderGarden() {
+  const card = document.querySelector(".garden");
+  if (!card) return;
+  const view = gardenViews[page],
+    list = gardenCollection();
+  const count = list.reduce((n, p) => n + p.n, 0),
+    pages = Math.max(1, Math.ceil(count / gardenPageSize));
+  view.index = Math.max(0, Math.min(view.index, pages - 1));
+  const slot = card.querySelector(":scope > svg");
+  if (!slot) return;
+  try {
+    Ghiras.drawGarden(
+      slot,
+      gardenSlice(list, view.index),
+      night(),
+      theme,
+      season(),
+      view,
+    );
+  } catch {
+    /* Retain the previous lightweight scene. */
+  }
+  let controls = card.querySelector(".garden-controls");
+  if (!controls) {
+    controls = document.createElement("div");
+    controls.className = "garden-controls";
+    card.querySelector(":scope > svg").after(controls);
+  }
+  controls.innerHTML = `<div class="garden-tools" role="group" aria-label="التحكم بمنظر الحديقة"><button aria-label="تدوير يمين" onclick="gardenAdjust('angle',30)">↻</button><button aria-label="تدوير يسار" onclick="gardenAdjust('angle',-30)">↺</button><button aria-label="تكبير الحديقة" onclick="gardenAdjust('zoom',0.15)" ${view.zoom >= 1.49 ? "disabled" : ""}>+</button><button aria-label="تصغير الحديقة" onclick="gardenAdjust('zoom',-0.15)" ${view.zoom <= 0.81 ? "disabled" : ""}>−</button><button onclick="gardenAdjust('reset',0)">إعادة العرض</button></div><div class="garden-paging"><button aria-label="جزء الحديقة السابق" onclick="gardenAdjust('index',-1)" ${view.index === 0 ? "disabled" : ""}>السابق</button><span role="status">${count ? fmt(count) + " غرس · " + fmt(view.index + 1) + " / " + fmt(pages) : "بانتظار أول غرسة"}</span><button aria-label="جزء الحديقة التالي" onclick="gardenAdjust('index',1)" ${view.index === pages - 1 ? "disabled" : ""}>التالي</button></div>`;
+}
+function gardenAdjust(action, amount) {
+  const v = gardenViews[page];
+  if (!v) return;
+  if (action === "reset") Object.assign(v, { angle: 0, zoom: 1, index: 0 });
+  else if (action === "angle") v.angle = (v.angle + amount + 360) % 360;
+  else if (action === "zoom")
+    v.zoom = Math.max(0.8, Math.min(1.5, v.zoom + amount));
+  else if (action === "index") v.index += amount;
+  renderGarden();
+}
+function starterPlan() {
+  if (!account || s.items.length) return;
+  if (busy) return toast("انتظر اكتمال المزامنة الأولى ثم أضف ورد البداية");
+  for (const [, text, type] of baseItems) {
+    const item = {
+      id: uid(),
+      text,
+      type,
+      created: today(),
+      plan: plan(today()),
+    };
+    s.items.push(item);
+    dirty(item);
+  }
+  render();
+  toast("تمت إضافة الورد الأول: 10 مرات لكل ذكر");
 }
 function home() {
   let a = aggregate(),
@@ -551,14 +642,18 @@ function adhkar() {
   let d = daily(today());
   if (focusId) {
     let x = s.items.find((i) => i.id === focusId);
-    if (!x) return "";
+    if (!x) {
+      focusId = null;
+      focusCampaign = null;
+      return adhkar();
+    }
     let r = record(x.id),
       c = focusCampaign
         ? s.campaigns.find((z) => z.id === focusCampaign)
         : null;
     return `<div class="card focus-counter ${s.quiet ? "quiet" : ""}"><div class="row"><button class="small ghost" onclick="focusId=null;focusCampaign=null;render()">رجوع</button><button class="small" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "إخفاء العدد"}</button></div><div class="eyebrow">${c ? esc(c.name) : "جلسة ذكر هادئة"}</div><h2>${esc(x.text)}</h2><p class="muted">خذ وقتك واستحضر المعنى.</p><button class="tap" aria-label="تسجيل ذكر واحد" onclick="tap('${x.id}',1)"><span>اذكر الله<b class="count">${fmt(total(r))}</b></span></button><div class="count">الهدف ${target(x)} ${bar((total(r) / target(x)) * 100)}<p>من العداد ${r.inside} • يدوي ${r.manual}</p></div><button class="ghost" onclick="tap('${x.id}',-1)">تراجع عن ضغطة</button><button onclick="focusId=null;focusCampaign=null;render()">إنهاء الجلسة</button></div>`;
   }
-  return `<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}<div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="card ${s.quiet ? "quiet" : ""}">${active()
+  return `${account && !s.items.length ? '<div class="card"><h2>ابدأ بخطوة صغيرة</h2><p>سبعة أذكار، عشر مرات لكل ذكر. تستطيع تعديل الأهداف أو إضافة ذكر من اختيارك.</p><button class="primary" onclick="starterPlan()">إضافة ورد البداية</button></div>' : ""}<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}<div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="card ${s.quiet ? "quiet" : ""}">${active()
     .map((x) => {
       let r = record(x.id),
         t = target(x);
@@ -877,6 +972,7 @@ function shareCard() {
     })),
     night(),
     theme,
+    season(),
   );
   const scene = holder.firstChild;
   scene.setAttribute("width", "980");
@@ -898,7 +994,7 @@ function shareCard() {
     ctx.font = "bold 100px Tahoma, Arial";
     ctx.fillText("غِراس", 540, 190);
     ctx.font = "38px Tahoma, Arial";
-    ctx.fillText("قليل دائم، بقلب حاضر", 540, 260);
+    ctx.fillText("مِنَ الذِّكْرِ إِلَى الأَثَرِ", 540, 260);
     ctx.font = "42px Tahoma, Arial";
     ctx.fillText("حديقتي تنمو مع الذكر", 540, 950);
     if (count !== null) ctx.fillText(`${fmt(count)} ذكر مسجل`, 540, 1050);
@@ -1001,7 +1097,7 @@ function settings() {
     )
     .join(
       "",
-    )}</select></label><label>التذكير اليومي<input type="time" value="${s.reminder}" onchange="changeReminderTime(this.value)"></label></div><label><input type="checkbox" ${s.remind ? "checked" : ""} onchange="enableReminder(this.checked)"> ${Ghiras.nativeReminder ? "تذكير يومي من الجهاز حتى بعد إغلاق التطبيق" : "تذكير أثناء فتح التطبيق"}</label>${Ghiras.nativeReminder ? "" : '<button onclick="exportReminder()">تنزيل تذكير للتقويم</button><p class="muted">استورد الملف في تقويمك للتذكير بعد إغلاق المتصفح. عدّل التذكير المستورد أو ألغِه من التقويم.</p>'}<label><input type="checkbox" ${s.vibrate ? "checked" : ""} onchange="s.vibrate=this.checked;save()"> اهتزاز اختياري عند تحقيق الهدف</label></div><div class="card"><h2>اختبار مرور الأيام</h2><p class="muted">جرّب العطش والتدرج. المحاكاة تغيّر تاريخ التسجيل محليًا.</p><div class="row wrap"><button onclick="advance(1)">+ يوم</button><button onclick="advance(7)">+ أسبوع</button><button onclick="advance(-s.offset)">التاريخ الحقيقي</button></div><p class="muted">اليوم في المحاكاة: ${today()}</p></div><div class="card"><h2>الخصوصية والمشاركة</h2><label><input type="checkbox" ${s.share ? "checked" : ""} onchange="changeConsent('share',this.checked)"> مشاركة ضغطات العداد الجديدة</label>${account ? `<label><input type="checkbox" ${s.analytics ? "checked" : ""} onchange="changeConsent('analytics',this.checked)"> أوافق على إحصائيات مجمعة للأهداف والسبحة والأعداد اليدوية منفصلة. لا تدخل الأعداد اليدوية الحديقة الجماعية.</label>` : '<button onclick="clearShared()">حذف مساهماتي التجريبية</button>'}</div><div class="card"><h2>أرسل ملاحظة</h2><textarea id="feedback" maxlength="500" placeholder="اقتراحك للنموذج"></textarea><button onclick="feedback()">${account ? "إرسال الملاحظة" : "حفظ الملاحظة على الجهاز"}</button></div><div class="card"><h2>بيانات التجربة</h2><p class="muted">حذف بيانات التجربة لا يؤثر على النسخة القديمة. جميع البيانات في هذا المتصفح.</p><button class="danger" onclick="reset()">إعادة ضبط النموذج</button></div>`;
+    )}</select></label><label>التذكير اليومي<input type="time" value="${s.reminder}" onchange="changeReminderTime(this.value)"></label></div><label><input type="checkbox" ${s.remind ? "checked" : ""} onchange="enableReminder(this.checked)"> ${Ghiras.nativeReminder ? "تذكير يومي من الجهاز حتى بعد إغلاق التطبيق" : "تذكير أثناء فتح التطبيق"}</label>${Ghiras.nativeReminder ? "" : '<button onclick="exportReminder()">تنزيل تذكير للتقويم</button><p class="muted">استورد الملف في تقويمك للتذكير بعد إغلاق المتصفح. عدّل التذكير المستورد أو ألغِه من التقويم.</p>'}<label><input type="checkbox" ${s.vibrate ? "checked" : ""} onchange="s.vibrate=this.checked;save()"> اهتزاز اختياري عند تحقيق الهدف</label></div><div class="card"><h2>اختبار مرور الأيام</h2><p class="muted">جرّب العطش والتدرج. المحاكاة تغيّر تاريخ التسجيل محليًا.</p><div class="row wrap"><button onclick="advance(1)">+ يوم</button><button onclick="advance(7)">+ أسبوع</button><button onclick="advance(-s.offset)">التاريخ الحقيقي</button></div><p class="muted">اليوم في المحاكاة: ${today()}</p></div><div class="card"><h2>الخصوصية والمشاركة</h2><label><input type="checkbox" ${s.share ? "checked" : ""} onchange="changeConsent('share',this.checked)"> مشاركة ضغطات العداد الجديدة</label>${account ? `<label><input type="checkbox" ${s.analytics ? "checked" : ""} onchange="changeConsent('analytics',this.checked)"> أوافق على أن ترى الإدارة إحصاءات نشاطي وأهدافي وأعداد السبحة واليدوي خلال 30 يومًا برمز خاص دون اسمي أو بريدي. يمكنني إيقاف الموافقة في أي وقت. لا تدخل الأعداد اليدوية الحديقة الجماعية.</label>` : '<button onclick="clearShared()">حذف مساهماتي التجريبية</button>'}</div><div class="card"><h2>أرسل ملاحظة</h2><textarea id="feedback" maxlength="500" placeholder="اقتراحك للنموذج"></textarea><button onclick="feedback()">${account ? "إرسال الملاحظة" : "حفظ الملاحظة على الجهاز"}</button></div><div class="card"><h2>بيانات التجربة</h2><p class="muted">حذف بيانات التجربة لا يؤثر على النسخة القديمة. جميع البيانات في هذا المتصفح.</p><button class="danger" onclick="reset()">إعادة ضبط النموذج</button></div>`;
 }
 function advance(n) {
   s.offset = Math.max(0, s.offset + n);

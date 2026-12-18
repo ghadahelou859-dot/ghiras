@@ -1,4 +1,5 @@
 """Run from the repository root with Python Playwright and system Chromium."""
+import os
 import shutil
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from functools import partial
@@ -39,6 +40,21 @@ def check(browser, url, width):
         assert page.evaluate("aggregate(inPeriod).manual") == expected
     page.evaluate("go('home')")
     assert page.locator(".garden svg path").count() > 20
+    first_scene=page.locator(".garden svg").inner_html()
+    page.get_by_role("button",name="تدوير يمين").click()
+    assert page.evaluate("gardenViews.home.angle===30")
+    assert page.locator(".garden svg").inner_html()!=first_scene
+    page.get_by_role("button",name="تكبير الحديقة").click()
+    assert page.evaluate("gardenViews.home.zoom>1")
+    page.get_by_text("إعادة العرض",exact=True).click()
+    assert page.evaluate("gardenViews.home.angle===0 && gardenViews.home.zoom===1")
+    assert page.evaluate("gardenSlice([{n:1000000,level:3,type:'tree'}],80000).length===12")
+    page.evaluate("go('community')")
+    page.get_by_role("button",name="جزء الحديقة التالي").click()
+    assert page.evaluate("gardenViews.community.index===1")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    page.evaluate("go('home')")
+
     page.evaluate("go('adhkar')")
     page.locator('[onclick^="startSession"]').first.click()
     page.get_by_text('إخفاء العدد', exact=True).click()
@@ -112,7 +128,7 @@ def check(browser, url, width):
 with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory="www")) as server:
     Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as runner:
-        browser = runner.chromium.launch(executable_path=shutil.which("chromium"))
+        browser = runner.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or shutil.which("chromium"))
         for width in (360, 390, 1280):
             check(browser, f"http://127.0.0.1:{server.server_port}/", width)
         browser.close()

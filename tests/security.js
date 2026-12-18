@@ -323,6 +323,35 @@ assert.equal(await count("extra_library"), 2);
 console.log(
   "Extra assignments, two devices, retries, snapshots and RLS passed",
 );
+await exec("reset role");
+await exec(
+  readFileSync(
+    "supabase/migrations/202612180001_admin_private_report.sql",
+    "utf8",
+  ),
+);
+await login(a);
+await exec("update ghiras_preferences set analytics_opt_in=true");
+await send(event({ analytics: true }));
+await assert.rejects(
+  exec("select ghiras_report()"),
+  /permission denied|insufficient_privilege/,
+);
+await login(admin);
+const privateReport = await value("select ghiras_report()");
+assert.equal(privateReport.individuals.length, 1);
+const member = privateReport.individuals[0];
+assert.match(member.code, /^[a-f0-9]{16}$/);
+assert.equal(member.active_days, 1);
+assert.equal(member.streak, 1);
+assert.ok(member.counter >= 1);
+assert.ok(!JSON.stringify(privateReport.individuals).includes(a));
+assert.equal(await count("events"), 0);
+await login(a);
+await exec("update ghiras_preferences set analytics_opt_in=false");
+await login(admin);
+assert.equal((await value("select ghiras_report()")).individuals.length, 0);
+console.log("Consent-based private admin summaries and revocation passed");
 await db.close();
 console.log(
   "RLS, consent, retries, reversal, administration and theme schedule passed",
