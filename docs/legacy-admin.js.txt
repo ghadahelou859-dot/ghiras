@@ -1,0 +1,103 @@
+function localAdmin() {
+  let a = aggregate(),
+    sample = {
+      users: 320,
+      active: 185,
+      inside: 90000,
+      manual: 60000,
+      shared: 785420,
+    },
+    days = Array.from({ length: 7 }, (_, i) => shift(today(), i - 6)),
+    values = days.map((k, i) => [
+      k,
+      1200 +
+        i * 210 +
+        aggregate((d) => d === k).inside +
+        aggregate((d) => d === k).manual,
+    ]),
+    max = Math.max(...values.map((x) => x[1]), 1);
+  return `<div class="card admin-head"><div class="row"><h2>لوحة الإدارة</h2><span class="pill">محاكاة، دون صلاحيات فعلية</span></div><p class="muted">الأعداد أدناه افتراضية للتصميم؛ بياناتك المحلية تظهر منفصلة. لا تعرض حسابات أو أسماء أو تأملات شخصية.</p>${stats([sample.users, "مستخدمون افتراضيون"], [sample.active, "نشطون افتراضيًا"], [sample.inside + sample.manual, "أذكار شخصية افتراضية"])}</div><div class="card"><h2>إحصائيات النسخة المحلية</h2>${stats([a.inside + a.manual, "إجمالي شخصي"], [a.inside, "العداد الإلكتروني"], [a.manual, "إضافة خارجية"])}${stats([a.shared, "المشاركة الجماعية"], [a.days, "أيام مسجلة"], [streak(), "استمرار محلي"])}<h3>اتجاه أسبوعي • مثال</h3><div class="chart">${values.map(([k, v]) => `<div><b>${fmt(v)}</b><i style="height:${(v / max) * 105}px"></i>${k.slice(5)}</div>`).join("")}</div><h3>الاستمرارية • عينة افتراضية</h3>${[
+    [7, 245],
+    [14, 190],
+    [30, 145],
+    [90, 80],
+    [180, 45],
+    [365, 20],
+  ]
+    .map(
+      ([d, n]) =>
+        `<div class="entry"><div class="row"><span>${d} يومًا</span><b>${n} شخص</b></div>${bar((n / 320) * 100)}</div>`,
+    )
+    .join(
+      "",
+    )}<button class="small" onclick="exportCSV(true)">تصدير التقرير CSV (Excel)</button> <button class="small" onclick="window.print()">طباعة / PDF</button></div><div class="card"><div class="row"><h2>إدارة المكتبة</h2><button class="small primary" onclick="adminLib()">+ ذكر عام</button></div>${s.publicItems.map((x) => `<div class="entry row"><span>${esc(x.text)}</span><button class="small ghost" onclick="adminLib('${x.id}')">تعديل</button></div>`).join("")}</div><div class="card"><div class="row"><h2>إدارة المبادرات</h2><button class="small primary" onclick="adminCampaign()">+ مبادرة</button></div>${s.campaigns.map((c) => `<div class="entry row"><div><b>${esc(c.name)}</b><p class="muted">${c.start} — ${c.end} • الهدف ${fmt(c.goal)}</p></div><button class="small ghost" onclick="adminCampaign('${c.id}')">تعديل</button></div>`).join("")}</div><div class="card"><h2>إدارة المحتوى والتشغيل</h2><p class="muted">إشعارات، تكاليف وتقارير الملاحظات: عرض محلي فقط؛ لا إرسال خارجي أو بيانات تشغيل حقيقية.</p><div class="row wrap"><button onclick="adminNotice()">رسالة عامة تجريبية</button><button onclick="costForm()">تسجيل تكلفة</button></div><p class="muted">${esc(s.notice || "لا توجد رسالة عامة")} • التكلفة المسجلة ${fmt(s.cost || 0)} ${esc(s.currency || "ILS")}</p><h3>ملاحظات المستخدمين</h3>${s.feedback.map((f) => `<p class="entry">${esc(f)}</p>`).join("") || '<p class="muted">لا ملاحظات بعد.</p>'}</div>`;
+}
+function adminLib(id) {
+  let x = s.publicItems.find((i) => i.id === id);
+  modal(
+    `<form id="libForm"><h2>إدارة ذكر عام</h2><div class="formgrid"><label class="full">النص<input name="text" required maxlength="180" value="${esc(x?.text || "")}"></label><label>العدد المأثور (0 للمطلق)<input name="fixed" type="number" min="0" value="${x?.fixed || 0}"></label><label>النبتة<select name="type">${Object.entries(
+      types,
+    )
+      .map(
+        ([k, v]) =>
+          `<option value="${k}" ${x?.type === k ? "selected" : ""}>${v}</option>`,
+      )
+      .join(
+        "",
+      )}</select></label><label class="full">المصدر / المعنى<input name="source" value="${esc(x?.source || "")}"></label></div><button class="primary">حفظ في المكتبة المحلية</button> <button type="button" onclick="closeModal()">إلغاء</button></form>`,
+  );
+  $("libForm").onsubmit = (e) => {
+    e.preventDefault();
+    let d = new FormData(e.target),
+      v = x || { id: uid() };
+    Object.assign(v, {
+      text: d.get("text").trim(),
+      fixed: num(d.get("fixed")),
+      type: d.get("type"),
+      source: d.get("source"),
+    });
+    if (!x) s.publicItems.push(v);
+    closeModal();
+    render();
+  };
+}
+function adminCampaign(id) {
+  let c = s.campaigns.find((x) => x.id === id);
+  modal(
+    `<form id="camp"><h2>إدارة مبادرة</h2><div class="formgrid"><label class="full">الاسم<input name="name" required value="${esc(c?.name || "")}"></label><label class="full">نوع الذكر<input name="text" required value="${esc(c?.text || "")}"></label><label>البداية<input name="start" type="date" required value="${c?.start || today()}"></label><label>النهاية<input name="end" type="date" required value="${c?.end || today()}"></label><label class="full">الهدف<input name="goal" type="number" min="1" max="1000000000" required value="${c?.goal || 10000}"></label></div><button class="primary">حفظ</button> <button type="button" onclick="closeModal()">إلغاء</button></form>`,
+  );
+  $("camp").onsubmit = (e) => {
+    e.preventDefault();
+    let d = new FormData(e.target);
+    if (d.get("end") < d.get("start")) {
+      toast("تحقق من تاريخ النهاية");
+      return;
+    }
+    let v = c || { id: uid(), sample: 0 };
+    Object.assign(v, {
+      name: d.get("name"),
+      text: d.get("text"),
+      start: d.get("start"),
+      end: d.get("end"),
+      goal: num(d.get("goal"), 1, 1000000000),
+    });
+    if (!c) s.campaigns.push(v);
+    closeModal();
+    render();
+  };
+}
+function adminNotice() {
+  let v = prompt("رسالة عامة محلية (لن ترسل لأي مستخدم)", s.notice || "");
+  if (v !== null) {
+    s.notice = v.slice(0, 300);
+    render();
+  }
+}
+function costForm() {
+  let v = prompt("إجمالي تكلفة التشغيل بالشيكل", s.cost || 0);
+  if (v !== null && Number(v) >= 0) {
+    s.cost = Number(v);
+    s.currency = "ILS";
+    render();
+  }
+}

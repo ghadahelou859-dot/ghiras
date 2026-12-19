@@ -1,0 +1,28 @@
+{
+  "name": "ghiras",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node tests/security.js && node tests/reminders.js && node tests/service-worker.js && node tests/reward-policy.js && node tests/garden-life.js && node tests/orchard-life.js && node tests/annual-growth.js && node tests/annual-security.js && node tests/basic-entitlement.js && node tests/basic-security.js && node tests/garden-security.js && python3 tests/connection.py",
+    "mobile": "npm run build && cap sync",
+    "supabase:check": "python3 scripts/check_supabase.py",
+    "backup:verify": "node scripts/backup.js",
+    "test:backup": "node tests/backup.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/ios": "^8.7.1",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3",
+    "@electric-sql/pglite": "^0.6.3",
+    "@supabase/supabase-js": "^2.120.1",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "prettier": "^3.10.3",
+    "three": "^0.187.0"
+  }
+}
