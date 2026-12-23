@@ -1,0 +1,11 @@
+# Ghiras beta: rewards, care and authentication
+
+Upgrade the existing project, not a new database. Apply migrations 004 policy, 005 manual extras, 006 gifts in order. All additive; existing counts, goals and garden snapshots remain intact. Old counter-only clients retain manual subtotals on update.
+
+- Extra assignment random from unused published items within cycle. Current day has one assignment, past days remain in history. Quick additions count as manual, not shared. Manual correction sets this device's subtotal (including past dates via history), not electronic totals or another device's count.
+- Boxes at 500/1000/5000, streak stations and wishes stored by stable claim IDs in personal cosmetic garden state. Corrections do not subtract rewards or regrant previously claimed tiers. Signed accounts wait for ledger and CAS garden sync; claims are cosmetic, not a financial entitlement or server-attested worship.
+- Admin policy validated server-side via RLS and input validation. New plants pin growth/decay policy; existing plants retain prior rules, existing wishes retain goal and already claimed tiers remain claimed. Admin settings are not a means to change historical dhikr.
+- Gifts: one seed transfer via opaque random friend code, authenticated atomic debit and claim with idempotent gift ID and optimistic garden revision. No email/user IDs exposed to recipients. No payments.
+- Garden: WebGL with local procedural texture, limited pixel ratio and shadows when supported; geometric SVG fallback for unavailable hardware, export snapshots remain compact SVG. Per-device hardware test still needed. Annual video uses observed monthly stages only, numbers excluded by default, local MediaRecorder and fallback comparison PNG.
+- Signup, resend confirmation, password reset and recovery UI use Supabase Auth. Email delivery, allowed redirect URL and real inbox confirmation need live verification. Supabase default SMTP may be restricted to team addresses; never disable confirmation simply to unblock beta.
+- Browser guest verified direct planting, storage after reload, entrance mode, manual and counter extras, chest claim then correction/re-add (no duplicate). Browser lacked WebGL; real iOS/Android and signed-in end-to-end tests remain. No official store release or paid services.
