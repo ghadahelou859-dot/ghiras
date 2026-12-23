@@ -1,4 +1,6 @@
 import * as T from "three";
+import {createSpeciesPlant,speciesAppearance} from "./orchard-species.js";
+import {careCameraFrame} from "./orchard-camera.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
@@ -34,7 +36,7 @@ function signText(text,sub){
  x.fillStyle="#f6f3eb";x.textAlign="center";x.direction="rtl";x.font="bold 103px Tahoma, Arial";x.fillText(text,512,154,900);x.font="45px Tahoma, Arial";x.fillText(sub,512,252,900);
  const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex;
 }
-function terrain(scene,quality,night) {
+function terrain(scene,quality,night,orchardName) {
  const soil=pbr("soil",[20,22],"#c7bca7",quality),grass=pbr("grass",[20,24],"#d4d0ab",quality),stone=pbr("stone",[1,1],"#f1eee4",quality),wood=pbr("wood",[1,1],"#dfc9a0",quality);
  // Wide rectangular earth, not a floating island. Garden extends toward rolling hills.
  const ground=solid(new T.PlaneGeometry(70,74,1,1),grass,0,-.10,-13);ground.rotation.x=-Math.PI/2;ground.castShadow=false;scene.add(ground);
@@ -74,7 +76,7 @@ function terrain(scene,quality,night) {
  const signX=-2.35,signZ=5.6;
  for(const x of [signX-.78,signX+.78])scene.add(solid(new T.BoxGeometry(.12,1.75,.14),wood,x,.875,signZ));
  scene.add(solid(new RoundedBoxGeometry(1.95,.70,.12,2,.025),wood,signX,1.58,signZ));
- const sign=solid(new T.PlaneGeometry(1.87,.64),new T.MeshStandardMaterial({map:signText("بستان الزيتون","غِراس • الطبيعة الفلسطينية"),roughness:.94}),signX,1.58,signZ+.065);sign.castShadow=false;scene.add(sign);
+ const sign=solid(new T.PlaneGeometry(1.87,.64),new T.MeshStandardMaterial({map:signText(orchardName||"بستان الزيتون","غِراس • الطبيعة الفلسطينية"),roughness:.94}),signX,1.58,signZ+.065);sign.castShadow=false;scene.add(sign);
  // A bench and a simple wooden water barrel complement the entrance.
  const bench=new T.Group();bench.position.set(-5.1,0,4.9);
  for(let x of [-.64,.64])bench.add(solid(new T.BoxGeometry(.13,.44,.36),wood,x,.22,0));
@@ -138,7 +140,7 @@ export async function createOrchard(host, config) {
  const sun=new T.DirectionalLight(config.night?0xaaafdf:0xffe2b5,config.night?.65:2.55);
  sun.position.set(-11,18,9);sun.target.position.set(0,0,-5);sun.castShadow=true;sun.shadow.mapSize.set(quality==="high"?2048:quality==="medium"?1024:512,quality==="high"?2048:quality==="medium"?1024:512);Object.assign(sun.shadow.camera,{left:-13,right:13,top:15,bottom:-16,near:.5,far:55});sun.shadow.normalBias=.045;sun.shadow.bias=-.0001;scene.add(sun,sun.target);
  let dead=false,raf=0,last=0,qualityLimit=quality==="high"?30:quality==="medium"?40:55;
- const materials=terrain(scene,quality,config.night);
+ const materials=terrain(scene,quality,config.night,config.orchardName);
  const barkMap=texture("bark.jpg",[1.5,2.8]),barkNorm=quality==="low"?null:texture("bark-normal.jpg",[1.5,2.8],true);
  const plants=new Map(),proxies=[],effects=[];let selected=null,activeEffect=null;
  // Ground contact/moisture patches under each individual tree.
@@ -148,21 +150,23 @@ export async function createOrchard(host, config) {
  // Load only the stages and quality currently on screen, with shared geometries.
  const safePlants=config.plants.slice(0,6);
  const loading=safePlants.map(async(p,i)=>{
-  const template=await getModel(clamp(Number(p.level)||0,0,4),quality);if(dead)return;
-  const root=template.clone(true);const [x,z]=layouts[i];root.position.set(x,0,z);root.rotation.y=i*1.43;
+  const olive=p.species==="olive";
+  const model=olive?null:createSpeciesPlant(p.species,clamp(Number(p.level)||0,0,4),quality);
+  const template=olive?await getModel(clamp(Number(p.level)||0,0,4),quality):null;if(dead){if(model)disposeTree(model.root);return;}
+  const root=olive?template.clone(true):model.root;const [x,z]=layouts[i];root.position.set(x,0,z);root.rotation.y=i*1.43;
   // Annual stages sharing a geometry still differ visibly in size. An old
   // olive remains in the scene and gradually thickens over subsequent years.
   const stagescale=p.stage===3?.78:p.stage===5?.75:p.stage===6?.90:p.completedOn?1+Math.min(.28,Math.max(0,(p.age||365)-365)/3650):1;
   root.scale.setScalar(stagescale);
-  const foliage=[],fruits=[];let modelSize=p.level===4?3.8:p.level===3?2.6:p.level===2?1.2:p.level===1?.4:.1;
-  root.traverse(o=>{if(!o.isMesh)return;o.userData.shared=true;o.material=o.material.clone();o.userData.cloneMat=true;o.castShadow=true;o.receiveShadow=true;
-   if(o.name==="Bark"||o.material.name==="Bark"){o.material.map=barkMap;o.material.normalMap=barkNorm;o.material.normalScale.set(.85,.85);o.material.roughness=.96;o.material.color.setRGB(1.5,1.5,1.5);}
+  const foliage=[],fruits=[];let modelSize=olive?(p.level===4?3.8:p.level===3?2.6:p.level===2?1.2:p.level===1?.4:.1):model.size;modelSize*=stagescale;
+  root.traverse(o=>{if(!o.isMesh)return;if(olive){o.userData.shared=true;o.material=o.material.clone();o.userData.cloneMat=true;}o.castShadow=true;o.receiveShadow=true;
+   if(olive&&(o.name==="Bark"||o.material.name==="Bark")){o.material.map=barkMap;o.material.normalMap=barkNorm;o.material.normalScale.set(.85,.85);o.material.roughness=.96;o.material.color.setRGB(1.5,1.5,1.5);}
    if(o.name==="Leaves"||o.material.name==="Leaves"){
     foliage.push(o);const h=clamp((p.health??100)/100,0,1);
     // Muted yellow/brown and a thinner foliage profile with increasing dryness.
     o.material.color.setRGB(1, .64+.36*h, .41+.59*h);
     o.scale.set(1,.92+.08*h,1);
-    if(h<.9&&o.geometry.index){
+    if(olive&&h<.9&&o.geometry.index){
       const original=o.geometry,index=original.index.array, groups=Math.floor(index.length/18);
       if(groups>4){
         const reordered=new index.constructor(index.length);
@@ -184,8 +188,8 @@ export async function createOrchard(host, config) {
   const sx=x+(i%2?-.95:.95), sz=z+.78;
   scene.add(solid(new T.BoxGeometry(.055,.65,.055),materials.wood,sx,.325,sz));
   scene.add(solid(new RoundedBoxGeometry(.82,.32,.075,2,.02),materials.wood,sx,.67,sz));
-  const txt=String(p.displayName||"زيتون").slice(0,24);
-  const label=solid(new T.PlaneGeometry(.78,.28),new T.MeshStandardMaterial({map:signText(txt,p.completedOn?"معمّرة":(p.label||"غرسة زيتون")),roughness:.9}),sx,.67,sz+.041);label.castShadow=false;scene.add(label);
+  const txt=String(p.displayName||"غرسة").slice(0,24);
+  const label=solid(new T.PlaneGeometry(.78,.28),new T.MeshStandardMaterial({map:signText(txt,p.completedOn?"معمّرة":(p.label||"غرسة")),roughness:.9}),sx,.67,sz+.041);label.castShadow=false;scene.add(label);
   renderer.shadowMap.needsUpdate=true;
  });
  let pose={x:0,z:9.3,yaw:0,pitch:.045,overhead:false};
@@ -195,21 +199,29 @@ export async function createOrchard(host, config) {
   else{camera.position.set(pose.x,pose.y??1.65,pose.z);const direction=new T.Vector3(Math.sin(pose.yaw)*Math.cos(pose.pitch),Math.sin(pose.pitch),-Math.cos(pose.yaw)*Math.cos(pose.pitch));camera.lookAt(camera.position.clone().add(direction));}
  }
  function resize(){const w=Math.max(280,host.clientWidth||360),h=Math.max(360,host.clientHeight||480);renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w/h<.8?78:67;camera.updateProjectionMatrix();}
- const canvas=renderer.domElement;canvas.setAttribute("aria-label","مشهد ثلاثي الأبعاد قابل للتجول في بستان الزيتون");canvas.setAttribute("role","img");
+ const canvas=renderer.domElement;canvas.setAttribute("aria-label","مشهد ثلاثي الأبعاد قابل للتجول في "+(config.orchardName||"البستان"));canvas.setAttribute("role","img");
  host.replaceChildren(canvas);const observer=new ResizeObserver(resize);observer.observe(host);resize();adjust();
  // Tap selects a tree; drag looks around without page scrolling.
  const ray=new T.Raycaster(),pointer=new T.Vector2();let drag=null;
- const down=e=>{if(pose.overhead&&e.pointerType==="mouse"&&e.button!==0)return;drag={x:e.clientX,y:e.clientY,dist:0,id:e.pointerId};canvas.setPointerCapture?.(e.pointerId);};
- const move=e=>{if(!drag||e.pointerId!==drag.id)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.dist+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;if(!pose.overhead){pose.yaw+=dx*.004;pose.pitch=clamp(pose.pitch+dy*.003,-1.0,.85);adjust();}};
- const up=e=>{if(!drag)return;if(drag.dist<9){const b=canvas.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(proxies,false)[0];if(hit)config.onSelect(hit.object.userData.plantId);}drag=null;};
+ const down=e=>{if(activeEffect)return;if(pose.overhead&&e.pointerType==="mouse"&&e.button!==0)return;drag={x:e.clientX,y:e.clientY,dist:0,id:e.pointerId};canvas.setPointerCapture?.(e.pointerId);};
+ const move=e=>{if(activeEffect)return;if(!drag||e.pointerId!==drag.id)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.dist+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;if(!pose.overhead){pose.yaw+=dx*.004;pose.pitch=clamp(pose.pitch+dy*.003,-1.0,.85);adjust();}};
+ const up=e=>{if(activeEffect){drag=null;return;}if(!drag)return;if(drag.dist<9){const b=canvas.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(proxies,false)[0];if(hit)config.onSelect(hit.object.userData.plantId);}drag=null;};
  canvas.addEventListener("pointerdown",down);canvas.addEventListener("pointermove",move);canvas.addEventListener("pointerup",up);canvas.addEventListener("pointercancel",()=>drag=null);
  // Shadows/contact and a short, animated visible care action.
- function choose(id,approach=false){const m=plants.get(id);selected=id;ring.visible=!!m;if(!m)return;ring.position.set(m.x,.035,m.z);ring.scale.setScalar(m.modelSize>1?1.1:.55);
+ function choose(id,approach=false){if(activeEffect)return;const m=plants.get(id);selected=id;ring.visible=!!m;if(!m)return;ring.position.set(m.x,.035,m.z);ring.scale.setScalar(m.modelSize>1?1.1:.55);
   if(approach){pose.overhead=false;const small=m.modelSize<.7;pose.y=small?.63:1.65;
     pose.x=clamp(m.x+(m.x<0?1:-1)*(small?.32:m.modelSize>2?3.0:1.25),-5.8,5.8);pose.z=clamp(m.z+(small?.85:m.modelSize>2?2.6:2.1),-14,9);pose.yaw=Math.atan2(m.x-pose.x,-(m.z-pose.z));pose.pitch=small?-.45:m.modelSize>2?.10:-.18;adjust();}}
- function action(kind,id){const m=plants.get(id);if(!m)return;
+ function action(kind,id,callbacks={}){const m=plants.get(id);if(!m||activeEffect||!["water","fertilize","harvest","rescue"].includes(kind))return false;
+  // Camera aims at the *interaction*, not the original overview. A single
+  // quaternion interpolation handles walking and overhead viewpoints.
+  const frame=careCameraFrame(camera,m,kind),to=frame.position,toQ=frame.quaternion;
+  const from=camera.position.clone(),fromQ=camera.quaternion.clone();
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const glide=reduced?0:720,runFor=1850,hold=450;
+  drag=null;ring.visible=false;
+
   for(const e of effects.splice(0)){scene.remove(e.group);disposeTree(e.group);}
-  let group=new T.Group();group.position.set(m.x,0,m.z);scene.add(group);let start=performance.now();
+  let group=new T.Group();group.position.set(m.x,0,m.z);scene.add(group);group.visible=false;
   if(kind==="water"||kind==="fertilize"){
     if(kind==="water"){
       const can=new T.Group();can.position.set(.67,.9,.14);can.rotation.z=-.50;
@@ -222,17 +234,19 @@ export async function createOrchard(host, config) {
     }
     const geo=new T.SphereGeometry(kind==="water"?.031:.024,6,5),mat=physicsMaterial(kind==="water"?"#82c0d4":"#69553c",kind==="water"?.12:.92);
     const particles=new T.InstancedMesh(geo,mat,70);particles.castShadow=false;group.add(particles);const dummy=new T.Object3D();
-    effects.push({group,start,run(t){for(let i=0;i<70;i++){let ph=(t*1.8+i*.073)%1;dummy.position.set((1-ph)*.42+Math.sin(i*1.9)*ph*.43,1.18*(1-ph)+.08,Math.cos(i*2.11)*ph*.35);dummy.scale.setScalar(.65+(i%4)*.13);dummy.updateMatrix();particles.setMatrixAt(i,dummy.matrix);}particles.instanceMatrix.needsUpdate=true; if(kind==="water")m.patch.material.color.lerp(new T.Color("#57472e"),.035);}});
+    effects.push({group,run(t){for(let i=0;i<70;i++){let ph=(t*1.8+i*.073)%1;dummy.position.set((1-ph)*.42+Math.sin(i*1.9)*ph*.43,1.18*(1-ph)+.08,Math.cos(i*2.11)*ph*.35);dummy.scale.setScalar(.65+(i%4)*.13);dummy.updateMatrix();particles.setMatrixAt(i,dummy.matrix);}particles.instanceMatrix.needsUpdate=true; if(kind==="water")m.patch.material.color.lerp(new T.Color("#57472e"),.035);}});
   }else if(kind==="harvest"){
-    const b=basket(group,.79,0,.55),fruits=new T.InstancedMesh(new T.SphereGeometry(.04,8,6),physicsMaterial("#4c501d",.35),24),d=new T.Object3D();group.add(fruits);
-    effects.push({group,start,run(t){for(let i=0;i<24;i++){let p=clamp(t*1.8-i*.014,0,1);d.position.set(.79*p+Math.sin(i)*.20,Math.max(.14,m.modelSize*.7*(1-p)),.55*p+Math.cos(i)*.17);d.scale.set(.8,1.3,.8);d.updateMatrix();fruits.setMatrixAt(i,d.matrix);}fruits.instanceMatrix.needsUpdate=true;if(t>.6)m.fruits.forEach(f=>f.visible=false);b.visible=true;}});
+    const b=basket(group,.79,0,.55),fruits=new T.InstancedMesh(new T.SphereGeometry(m.p.species==="olive"?.04:.065,8,6),physicsMaterial(m.p.species==="olive"?"#4c501d":speciesAppearance(m.p.species).fruit,.35),24),d=new T.Object3D();group.add(fruits);
+    effects.push({group,run(t){for(let i=0;i<24;i++){let p=clamp(t*1.8-i*.014,0,1);d.position.set(.79*p+Math.sin(i)*.20,Math.max(.14,m.modelSize*.7*(1-p)),.55*p+Math.cos(i)*.17);d.scale.set(.8,1.3,.8);d.updateMatrix();fruits.setMatrixAt(i,d.matrix);}fruits.instanceMatrix.needsUpdate=true;if(t>.6)m.fruits.forEach(f=>f.visible=false);b.visible=true;}});
   }else if(kind==="rescue"){
     const initial=m.foliage.map(o=>o.material.color.clone());
-    effects.push({group,start,run(t){m.foliage.forEach((o,i)=>{o.material.color.copy(initial[i]).lerp(new T.Color(1,1,1),t);if(o.userData.ownGeometry){const n=o.geometry.index.count;o.geometry.setDrawRange(0,Math.min(n,Math.floor(n*(.25+.75*(m.p.health/100+(1-m.p.health/100)*t))/18)*18));}});}});
+    effects.push({group,run(t){m.foliage.forEach((o,i)=>{o.material.color.copy(initial[i]).lerp(new T.Color(1,1,1),t);if(o.userData.ownGeometry){const n=o.geometry.index.count;o.geometry.setDrawRange(0,Math.min(n,Math.floor(n*(.25+.75*(m.p.health/100+(1-m.p.health/100)*t))/18)*18));}});}});
   }
-  activeEffect=kind;
+  activeEffect={kind,group,from,fromQ,to,toQ,glide,runFor,hold,callbacks,elapsed:0,last:performance.now(),moment:false};
+  return true;
  }
  function walk(command,value=1){
+  if(activeEffect)return;
   if(command==="overhead"){pose.overhead=!pose.overhead;adjust();return;}
   if(command==="reset"){pose={x:0,z:9.3,yaw:0,pitch:.045,overhead:false};adjust();return;}
   pose.overhead=false;
@@ -247,12 +261,30 @@ export async function createOrchard(host, config) {
  }
  const loop=(now)=>{
   if(dead)return;raf=requestAnimationFrame(loop);
-  if(document.hidden||now-last<qualityLimit)return;last=now;
+  if(document.hidden){if(activeEffect)activeEffect.last=now;return;}if(now-last<qualityLimit)return;last=now;
   // Slow wind, reduced via OS preference; separate from plant growth.
   if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&quality!=="low")for(const p of plants.values())for(const leaf of p.foliage){leaf.rotation.z=.006*Math.sin(now*.001+p.phase);leaf.rotation.x=.003*Math.cos(now*.0012+p.phase);}
-  for(let i=effects.length-1;i>=0;i--){const e=effects[i],t=clamp((now-e.start)/1850,0,1);e.run(t);if(t>=1){scene.remove(e.group);disposeTree(e.group);effects.splice(i,1);activeEffect=null;}}
+  let completed=null,moment=null;
+  if(activeEffect){
+   const a=activeEffect;
+   // Do not skip the interaction when the tab was backgrounded or the GPU slow.
+   a.elapsed+=Math.min(100,Math.max(0,now-a.last));a.last=now;
+   const u=a.glide?clamp(a.elapsed/a.glide,0,1):1,k=u*u*(3-2*u);
+   camera.position.lerpVectors(a.from,a.to,k);camera.quaternion.copy(a.fromQ).slerp(a.toQ,k);
+   if(u>=1){a.group.visible=true;const t=clamp((a.elapsed-a.glide)/a.runFor,0,1);for(const e of effects)e.run(t);
+    if(t>=.80&&!a.moment){a.moment=true;moment=a.callbacks.onMoment;}
+    if(a.elapsed>=a.glide+a.runFor+a.hold){
+     for(const e of effects.splice(0)){scene.remove(e.group);disposeTree(e.group);}
+     const direction=camera.getWorldDirection(new T.Vector3());
+     pose={x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:Math.atan2(direction.x,-direction.z),pitch:Math.asin(clamp(direction.y,-1,1)),overhead:false};
+     activeEffect=null;ring.visible=!!plants.get(selected);completed=a.callbacks.onComplete;
+    }
+   }
+  }
   renderer.render(scene,camera);
+  moment?.();completed?.();
  };
+ canvas.addEventListener("webglcontextlost",e=>{if(dead)return;e.preventDefault();const cb=activeEffect?.callbacks?.onComplete;activeEffect=null;cb?.();config.onContextLost?.();},{once:true});
  const api={select:choose,action,walk,snapshot(){
   if(dead)return Promise.resolve(null);
   renderer.render(scene,camera);

@@ -1,7 +1,7 @@
 // Bستان الزيتون prototype. Existing garden JSON remains version 1.
 // Only owned active olives are grouped; the historical symbolic garden stays intact.
 let orchardKind="olive";
-let orchardResetPose=false,orchardNeedsScroll=false,orchardMode="personal",orchardIndex=0,orchardSelected="",orchardScene=null,orchardEpoch=0,orchardPose=null,orchardModule=null,orchardActionUntil=0,orchardRefreshTimer=null;
+let orchardResetPose=false,orchardNeedsScroll=false,orchardMode="personal",orchardIndex=0,orchardSelected="",orchardScene=null,orchardEpoch=0,orchardPose=null,orchardModule=null,orchardActionUntil=0,orchardRefreshTimer=null,orchardAnimating=false,orchardImmersive=false,orchardRefreshPending=false,orchardReady=false;
 let orchardQuality=(()=>{try{const q=localStorage.getItem("ghiras-olive-quality");if(["low","medium","high"].includes(q))return q;}catch{}return matchMedia("(max-width: 700px)").matches?"low":"medium"})();
 const orchardSamples=[
  {id:"sample-0",species:"olive",level:4,health:100,previewName:"شجرة زيتون مثمرة",status:"healthy"},
@@ -25,14 +25,14 @@ function orchardCatalog(){
 function orchardName(p){return p.previewName||p.name||s.items.find(x=>x.id===p.planId)?.text||(p.planId?"ذكر محفوظ / مؤرشف":Life.species[p.species]?.name||"غرسة مستقلة");}
 function orchardPlants(){return orchardMode==="preview"?orchardSamples:orchardGroupPlants().slice(orchardIndex*orchardPageSize(),(orchardIndex+1)*orchardPageSize());}
 function orchardReset(){
- orchardKind="olive";orchardMode="personal";orchardIndex=0;orchardSelected="";orchardPose=null;orchardNeedsScroll=false;orchardEpoch++; orchardActionUntil=0;clearTimeout(orchardRefreshTimer);if(orchardScene)orchardScene.dispose();orchardScene=null;
+ orchardKind="olive";orchardMode="personal";orchardIndex=0;orchardSelected="";orchardPose=null;orchardNeedsScroll=false;orchardEpoch++; orchardActionUntil=0;orchardAnimating=false;orchardImmersive=false;orchardRefreshPending=false;orchardReady=false;document.body.classList.remove("orchard-immersive");clearTimeout(orchardRefreshTimer);if(orchardScene)orchardScene.dispose();orchardScene=null;
 }
 function orchardEntry(){
  const plants=orchardOlives(),attention=plants.filter(p=>p.status!=="healthy").length;
  return `<section class="card orchard-door"><div class="orchard-door-art"><img src="./assets/orchard/olive-cover.jpg" alt="بستان زيتون ثلاثي الأبعاد" loading="lazy" decoding="async"></div><div><h2>بستان الزيتون</h2><p class="muted">${plants.length ? fmt(plants.length)+" غرسات • "+(attention?fmt(attention)+" تحتاج إلى العناية":"جميع الغرسات بخير") : "يفتح عند زراعة أول زيتونة."}</p><button class="primary" onclick="openOrchard('${plants.length?"personal":"preview"}')">${plants.length?"دخول البستان":"معاينة البستان"}</button><button onclick="openOrchardPlant()">ازرعي زيتونة</button></div></section>`;
 }
 function openOrchard(mode="personal",kind="olive"){
- orchardKind=kind;orchardMode=mode;orchardSelected="";orchardIndex=0;orchardPose=null;orchardResetPose=true;orchardNeedsScroll=true;
+ if(orchardAnimating)return; orchardImmersive=false;orchardKind=kind;orchardMode=mode;orchardSelected="";orchardIndex=0;orchardPose=null;orchardResetPose=true;orchardNeedsScroll=true;
  go("orchard");
 }
 const entitlementFor=(plan)=>Identity.plantEntitlement(careState(),plan,s.items);
@@ -71,62 +71,131 @@ function orchardLink(id){
  modal(`<form id="oliveLinkForm"><h2>ربط غرسة موجودة بذكر</h2><p>يبقى نمو الغرسة السابق محفوظًا. الربط يحتسب كالغرسة الأساسية للذكر ويبدأ غدًا.</p><label>الذكر<select required name="plan"><option value="">اختاري ذكرًا</option>${active().filter(x=>entitlementFor(x).mode==="basic").map(x=>`<option value="${esc(x.id)}">${esc(x.text)}</option>`).join("")}</select></label><button type="submit" class="primary">حفظ الربط</button><button type="button" onclick="closeModal()">إلغاء</button></form>`);
  $("oliveLinkForm").onsubmit=e=>{e.preventDefault();const plan=active().find(x=>x.id===e.target.plan.value);if(plan&&Life.linkPlant(careState(),id,plan.id,today(),{plan,plans:s.items})){gardenChanged();closeModal();render();toast("تم حفظ الربط، ويبدأ أثره غدًا.");}else toast("لا يوجد استحقاق متاح لهذا الذكر.");};
 }
+// One HUD for every orchard, with only the selected plant summary in the scene.
+const orchardIcons={
+ water:'<path d="M12 3C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-12Z"/><path d="M8 16c0 2 1 3 3 3"/>',
+ fertilize:'<path d="M5 20h14M12 20v-8m0 2C6 14 4 10 4 5c6 0 8 4 8 8m0-4c0-4 3-6 8-6 0 5-3 8-8 8"/><path d="M5 17h2m10 0h2"/>',
+ harvest:'<path d="M4 10h16l-2 10H6L4 10ZM8 10l4-6 4 6M9 13l1 4m5-4-1 4"/>',
+ rescue:'<path d="M12 21S3 15 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6-9 12-9 12Z"/><path d="M9 12h6m-3-3v6"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/>',
+ eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+ eyeOff:'<path d="m3 3 18 18M10 6c.6-.1 1.3-.2 2-.2 6 0 10 6.2 10 6.2a16 16 0 0 1-3.1 3.4M6 7.5A16 16 0 0 0 2 12s4 6 10 6c1.5 0 2.8-.4 4-1"/>',
+};
+function orchardIcon(kind){return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${orchardIcons[kind]}</svg>`;}
+const orchardActions=[["water","ري"],["fertilize","تسميد"],["harvest","حصاد"],["rescue","إنقاذ"]];
 function orchardPage(){
- if(orchardKind!=="olive")return otherOrchardPage();
- const all=orchardOlives(),preview=orchardMode==="preview";
- if(!preview&&!all.length)return `<section class="card"><h2>بستان الزيتون لم يُفتح بعد</h2><p>ازرعي أول غرسة زيتون مرتبطة بذكر من قائمتك.</p><button class="primary" onclick="openOrchardPlant()">ازرعي زيتونة</button><button onclick="openOrchard('preview')">معاينة البستان</button><button onclick="go('care')">حديقة العناية</button></section>`;
+ const all=orchardGroupPlants(),preview=orchardMode==="preview",name=Annual.orchardNames[orchardKind]||"البستان";
+ if(!preview&&!all.length)return `<section class="card"><h2>${name} لم يُفتح بعد</h2><p>ازرعي أول غرسة مرتبطة بذكر من قائمتك.</p><button class="primary" onclick="openOrchardPlant('','${orchardKind==="rare"?"":orchardKind}')">زراعة غرسة</button>${orchardKind==="olive"?`<button onclick="openOrchard('preview')">معاينة البستان</button>`:""}<button onclick="go('care')">البساتين</button></section>`;
  const list=orchardPlants();if(!list.some(p=>p.id===orchardSelected))orchardSelected=list[0]?.id||"";
- return `<section class="card orchard-header"><div class="row wrap"><div><h2>بستان الزيتون</h2><p class="muted">${preview?"معاينة تفاعلية لمراحل النمو • بلا تأثير على حسابك":fmt(all.length)+" زيتونات • "+fmt(all.filter(p=>p.status!=="healthy").length)+" تحتاج إلى عناية"}</p></div><button class="ghost" onclick="go('care')">رجوع للحديقة</button></div><div class="row wrap"><button class="${preview?"ghost":"primary"}" onclick="openOrchard('personal')">بستاني</button><button class="${preview?"primary":"ghost"}" onclick="openOrchard('preview')">معاينة النمو</button><button onclick="openOrchardPlant()">زراعة زيتونة</button><label class="orchard-quality">الجودة <select id="orchardQuality" onchange="changeOrchardQuality(this.value)"><option value="low" ${orchardQuality==="low"?"selected":""}>منخفضة</option><option value="medium" ${orchardQuality==="medium"?"selected":""}>متوسطة</option><option value="high" ${orchardQuality==="high"?"selected":""}>عالية</option></select></label></div></section>
- <section class="card orchard-viewport-card"><div class="orchard-viewport"><div id="orchardCanvas" class="orchard-canvas"><p class="orchard-loading">جاري تحميل المجسمات الطبيعية…</p></div><div class="orchard-scene-label">${preview?"معاينة فقط":"بستانك الشخصي"}</div><div class="orchard-guide">اسحبي المشهد لتغيير زاوية النظر • المسِي غرسة لاختيارها</div><div class="orchard-movement" aria-label="أدوات التجول"><button type="button" aria-label="تقدّمي" onclick="orchardWalk('step',1)">↑</button><div><button aria-label="استديري يسارًا" onclick="orchardWalk('turn',-1)">↶</button><button aria-label="ارجعي" onclick="orchardWalk('step',-1)">↓</button><button aria-label="استديري يمينًا" onclick="orchardWalk('turn',1)">↷</button></div></div><div class="orchard-view-tools"><button onclick="orchardWalk('overhead')">نظرة علوية</button><button onclick="orchardWalk('reset')">المدخل</button></div><aside id="orchardDetail" class="orchard-care-panel">${orchardDetail()}</aside></div><div id="orchardLoadStatus" class="muted small-text" role="status">تحميل البستان تدريجيًا…</div><div class="row wrap orchard-plants">${list.map(p=>`<button class="${p.id===orchardSelected?"selected":""}" data-olive-id="${esc(p.id)}" onclick="orchardChoose('${esc(p.id)}',true)"><span>${esc(orchardName(p))}</span><small>${(p.label||Life.stages[p.level])} · ${Math.round(p.health)}%</small></button>`).join("")}</div>${!preview&&all.length>orchardPageSize()?`<div class="row"><button onclick="orchardPlot(-1)" ${orchardIndex===0?"disabled":""}>السابق</button><small>المساحة ${orchardIndex+1} / ${Math.ceil(all.length/orchardPageSize())}</small><button onclick="orchardPlot(1)" ${(orchardIndex+1)*orchardPageSize()>=all.length?"disabled":""}>التالي</button></div>`:""}</section><section class="card orchard-foot"><p>الغرسات مرتبطة بأذكارك الشخصية وليست مقياسًا للأجر. لا تتغير سجلات الذكر عند ذبول غرسة أو خسارتها.</p><button onclick="go('treasures')">مخزن كنوز غِراسي</button><button onclick="go('memories')">حديقة الذكريات</button></section>`;
+ const plantLabel=orchardKind==="olive"?"زراعة زيتونة":"زراعة غرسة";
+ return `<section class="card orchard-header"><div class="row wrap"><div><h2>${name}</h2><p class="muted">${preview?"معاينة تفاعلية لمراحل النمو • بلا تأثير على حسابك":fmt(all.length)+" غرسات • "+fmt(all.filter(p=>p.status!=="healthy").length)+" تحتاج إلى عناية"}</p></div><button class="ghost" onclick="go('care')">رجوع للبساتين</button></div><div class="row wrap">${orchardKind==="olive"?`<button class="${preview?"ghost":"primary"}" onclick="openOrchard('personal')">بستاني</button><button class="${preview?"primary":"ghost"}" onclick="openOrchard('preview')">معاينة النمو</button>`:""}<button onclick="openOrchardPlant('','${orchardKind==="rare"?"":orchardKind}')">${plantLabel}</button><label class="orchard-quality">الجودة <select id="orchardQuality" onchange="changeOrchardQuality(this.value)"><option value="low" ${orchardQuality==="low"?"selected":""}>منخفضة</option><option value="medium" ${orchardQuality==="medium"?"selected":""}>متوسطة</option><option value="high" ${orchardQuality==="high"?"selected":""}>عالية</option></select></label></div></section>
+ <section class="card orchard-viewport-card"><div id="orchardViewport" class="orchard-viewport${orchardImmersive?" immersive":""}"><div id="orchardCanvas" class="orchard-canvas"><p class="orchard-loading">جاري تحميل المجسمات…</p></div>
+ <div class="orchard-hud" id="orchardHUD"><div id="orchardDetail" class="orchard-overlay">${orchardDetail()}</div>
+ <div class="orchard-movement" aria-label="أدوات التجول"><button type="button" aria-label="تقدّمي" onclick="orchardWalk('step',1)">↑</button><div><button aria-label="استديري يسارًا" onclick="orchardWalk('turn',-1)">↶</button><button aria-label="ارجعي" onclick="orchardWalk('step',-1)">↓</button><button aria-label="استديري يمينًا" onclick="orchardWalk('turn',1)">↷</button></div></div>
+ <div class="orchard-view-tools"><button onclick="orchardWalk('overhead')">نظرة علوية</button><button onclick="orchardWalk('reset')">المدخل</button><button class="orchard-hide-hud" onclick="toggleOrchardImmersive()" aria-label="إخفاء الواجهة">${orchardIcon("eyeOff")}</button></div></div>
+ <button class="orchard-restore-hud" id="orchardRestore" onclick="toggleOrchardImmersive()" aria-label="إظهار الواجهة" title="إظهار الواجهة" ${orchardImmersive?"":"hidden"}>${orchardIcon("eye")}</button></div>
+ <div id="orchardLoadStatus" class="muted small-text" role="status">تحميل البستان تدريجيًا…</div><div class="orchard-plants row wrap">${list.map(p=>`<button data-olive-id="${esc(p.id)}" class="${orchardSelected===p.id?"selected":""}" onclick="orchardChoose('${esc(p.id)}',true)">${orchardKind!=="olive"?`<img class="orchard-plant-photo" src="${plantThumbnail(p)}" alt="" width="60" height="60" loading="lazy">`:""}<span>${esc(orchardName(p))}</span><small>${p.label||Life.stages[p.level]} · ${Math.round(p.health)}%</small></button>`).join("")}</div>
+ ${!preview&&all.length>orchardPageSize()?`<div class="row"><button onclick="orchardPlot(-1)" ${orchardIndex===0?"disabled":""}>السابق</button><small>المساحة ${orchardIndex+1} / ${Math.ceil(all.length/orchardPageSize())}</small><button onclick="orchardPlot(1)" ${(orchardIndex+1)*orchardPageSize()>=all.length?"disabled":""}>التالي</button></div>`:""}</section>
+ <section class="card orchard-foot"><p>اسحبي المشهد لتغيير زاوية النظر، واضغطي على غرسة لاختيارها. الغرسات مرتبطة بأذكارك الشخصية وليست مقياسًا للأجر.</p><button onclick="go('treasures')">مخزن كنوز غِراسي</button><button onclick="go('memories')">حديقة الذكريات</button></section>`;
+}
+function orchardCareState(p){
+ const preview=orchardMode==="preview", a=p.completedOn?careActivity():Life.plantActivity(p,careActivity()),hasActivity=!!a[today()];
+ const plan=s.items.find(x=>x.id===p.planId),goalDone=!p.completedOn&&p.planId&&plan?total(record(plan.id))>=target(plan):daily(today()).done;
+ const rules=Rewards.rulesFor(p),decay=p.annual&&!p.annual.companion?Annual.annualPolicy(p.annual.rules).decay:rules.decay;
+ const allow={water:preview||hasActivity&&p.watered!==today(),fertilize:preview||hasActivity&&goalDone&&p.fertilized!==today(),harvest:(preview||hasActivity&&goalDone)&&p.level===4&&p.harvested!==today()&&(!p.harvested||day(today())-day(p.harvested)>=rules.harvestInterval),rescue:preview||hasActivity&&Life.plantHealth(careState(),p,careActivity(),shift(today(),-1)).inactive>=decay[1]&&p.rescued!==today()};
+ return {preview,hasActivity,plan,goalDone,allow};
 }
 function orchardDetail(){
- const p=orchardPlants().find(p=>p.id===orchardSelected);
- if(!p)return "<p>اختاري غرسة للعناية.</p>";
- const preview=orchardMode==="preview";
- const a=p.completedOn?careActivity():Life.plantActivity(p,careActivity()),hasActivity=!!a[today()];
- const plan=s.items.find(x=>x.id===p.planId);
- const goalDone=!p.completedOn&&p.planId&&plan?total(record(plan.id))>=target(plan):daily(today()).done;
- const rules=Rewards.rulesFor(p),decay=p.annual&&!p.annual.companion?Annual.annualPolicy(p.annual.rules).decay:rules.decay;
- const allow={water:preview||hasActivity&&p.watered!==today(),fertilize:preview||hasActivity&&goalDone&&p.fertilized!==today(),harvest:(preview||hasActivity&&goalDone)&&p.level===4&&(!p.harvested||day(today())-day(p.harvested)>=rules.harvestInterval),rescue:preview||hasActivity&&Life.plantHealth(careState(),p,careActivity(),shift(today(),-1)).inactive>=decay[1]&&p.rescued!==today()};
- return `<div class="orchard-detail-top"><div><b>${esc(orchardName(p))}</b><small>${p.label||Life.stages[p.level]} • ${healthNames[p.status]||"بخير"}</small></div><b>${Math.round(p.health)}%</b></div>${bar(p.health)}
- <div class="orchard-action-grid">${[["water","ري"],["fertilize","تسميد"],["harvest","حصاد"],["rescue","إنقاذ"]].map(([id,name])=>`<button onclick="orchardCareAction('${id}')" ${allow[id]?"":"disabled"}>${name}</button>`).join("")}</div>${!preview&&!p.planId&&p.source!=="reward"?`<button class="ghost" onclick="orchardLink('${esc(p.id)}')">ربط بذكر شخصي</button>`:""}${!preview&&!hasActivity?"<small>سجّلي الذكر المرتبط أولًا لتتاح العناية.</small>":""}${preview?"":`<details class="plant-record"><summary>لوحة الغرسة · ${p.completedOn?"معمّرة":"دورة "+(p.annual?.number||1)}</summary>
- <dl><dt>النبات</dt><dd>${esc(Life.species[p.species].name)}</dd><dt>الذكر</dt><dd>${esc(plan?.text||(p.source==="reward"?"غرسة مكافأة مستقلة":"ذكر محفوظ"))}</dd><dt>مصدر الغرسة</dt><dd>${esc(entitlementLabel[p.source]||(p.source==="reward"?"بذرة مكافأة":"غرسة سابقة"))}</dd><dt>تاريخ الزراعة</dt><dd>${esc(p.planted)}</dd><dt>العمر</dt><dd>${Annual.ageDays(p.planted,today())} يوم</dd><dt>الحصاد</dt><dd>${p.harvestCount||0} مواسم</dd>${p.progress?`<dt>التقدم</dt><dd>${p.progress.earnedDays.toFixed(2)} / ${Annual.annualPolicy(p.annual.rules).duration} يوم إنجاز</dd><dt>أيام الذكر</dt><dd>${fmt(p.progress.days)}</dd><dt>أذكار الدورة</dt><dd>${fmt(p.progress.count)}</dd>`:""}${p.completedOn?`<dt>اكتمال الدورة</dt><dd>${esc(p.completedOn)}</dd>`:""}</dl>${p.progress?bar(p.progress.pct):""}<button onclick="renameOrchardPlant()">تسمية الغرسة</button>${p.completedOn&&plan&&entitlementFor(plan).mode==="renewal"?`<button class="primary" onclick="openOrchardPlant('${esc(p.planId)}','${p.species}')">زراعة دورة جديدة</button>`:""}</details>`}`;
+ const p=orchardPlants().find(p=>p.id===orchardSelected);if(!p)return "";
+ const {allow,preview}=orchardCareState(p),health=Math.round(p.health);
+ return `<div class="orchard-summary"><span class="orchard-summary-name">${esc(p.previewName||p.name||Life.species[p.species].name)}</span><span class="orchard-health" aria-label="صحة الغرسة ${health}%">${health}%</span><button type="button" class="orchard-info" onclick="openOrchardInfo()" aria-label="معلومات الغرسة">${orchardIcon("info")}</button></div>
+ <div class="orchard-action-rail" aria-label="العناية بالغرسة">${orchardActions.map(([id,name])=>`<button class="orchard-action" type="button" aria-label="${name}" title="${name}" onclick="orchardCareAction('${id}')" ${allow[id]&&orchardReady?"":"disabled"}>${orchardIcon(id)}<span>${name}</span></button>`).join("")}</div>`;
 }
+function openOrchardInfo(){
+ if(orchardAnimating)return;
+ const p=orchardPlants().find(p=>p.id===orchardSelected);if(!p)return;
+ const {preview,hasActivity,plan}=orchardCareState(p);
+ modal(`<div class="row"><h2>معلومات الغرسة</h2><button aria-label="إغلاق المعلومات" onclick="closeModal()">×</button></div><div class="orchard-detail-top"><div><b>${esc(orchardName(p))}</b><small>${p.label||Life.stages[p.level]} • ${healthNames[p.status]||"بخير"}</small></div><b>${Math.round(p.health)}%</b></div>${bar(p.health)}
+ <div class="plant-record"><dl><dt>النبات</dt><dd>${esc(Life.species[p.species].name)}</dd>${preview?"":`<dt>الذكر</dt><dd>${esc(plan?.text||(p.source==="reward"?"غرسة مكافأة مستقلة":"ذكر محفوظ"))}</dd><dt>مصدر الغرسة</dt><dd>${esc(entitlementLabel[p.source]||(p.source==="reward"?"بذرة مكافأة":"غرسة سابقة"))}</dd><dt>تاريخ الزراعة</dt><dd>${esc(p.planted)}</dd><dt>العمر</dt><dd>${Annual.ageDays(p.planted,today())} يوم</dd><dt>الحصاد</dt><dd>${p.harvestCount||0} مواسم</dd>${p.progress?`<dt>التقدم</dt><dd>${p.progress.earnedDays.toFixed(2)} / ${Annual.annualPolicy(p.annual.rules).duration} يوم إنجاز</dd><dt>أيام الذكر</dt><dd>${fmt(p.progress.days)}</dd><dt>أذكار الدورة</dt><dd>${fmt(p.progress.count)}</dd>`:""}${p.completedOn?`<dt>اكتمال الدورة</dt><dd>${esc(p.completedOn)}</dd>`:""}`}</dl>${p.progress?bar(p.progress.pct):""}</div>
+ ${preview?"<p class='muted'>معاينة لا تغيّر بياناتك.</p>":`${!hasActivity?"<p class='muted'>سجّلي الذكر المرتبط أولًا لتتاح العناية.</p>":""}${!p.planId&&p.source!=="reward"?`<button onclick="orchardLink('${esc(p.id)}')">ربط بذكر شخصي</button>`:""}<button onclick="renameOrchardPlant()">تسمية الغرسة</button>${p.completedOn&&plan&&entitlementFor(plan).mode==="renewal"?`<button class="primary" onclick="openOrchardPlant('${esc(p.planId)}','${p.species}')">زراعة دورة جديدة</button>`:""}`}`);
+}
+function toggleOrchardImmersive(force){
+ const viewport=$("orchardViewport");if(!viewport||orchardAnimating)return;
+ orchardImmersive=typeof force==="boolean"?force:!orchardImmersive;
+ viewport.classList.toggle("immersive",orchardImmersive);
+ document.body.classList.toggle("orchard-immersive",orchardImmersive);
+ $("orchardHUD").inert=orchardImmersive;$("orchardRestore").hidden=!orchardImmersive;
+ if(orchardImmersive)$("orchardRestore").focus({preventScroll:true});else viewport.querySelector(".orchard-hide-hud")?.focus({preventScroll:true});
+}
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&orchardImmersive&&!$("modal").open)toggleOrchardImmersive(false);});
 function focusOrchardViewport(){if(matchMedia("(max-width: 660px)").matches)document.querySelector(".orchard-viewport")?.scrollIntoView({block:"center",behavior:"instant"});}
-function orchardChoose(id,approach=false){if(!orchardPlants().some(p=>p.id===id))return;orchardSelected=id;orchardScene?.select(id,approach);if(approach)focusOrchardViewport();if($("orchardDetail"))$("orchardDetail").innerHTML=orchardDetail();document.querySelectorAll("[data-olive-id]").forEach(b=>b.classList.toggle("selected",b.dataset.oliveId===id));}
+function orchardChoose(id,approach=false){if(orchardAnimating||!orchardPlants().some(p=>p.id===id))return;orchardSelected=id;orchardScene?.select(id,approach);if(approach)focusOrchardViewport();if($("orchardDetail"))$("orchardDetail").innerHTML=orchardDetail();document.querySelectorAll("[data-olive-id]").forEach(b=>b.classList.toggle("selected",b.dataset.oliveId===id));}
 function orchardCareAction(kind){
- const p=orchardPlants().find(x=>x.id===orchardSelected);if(!p)return;
- if(orchardMode==="preview"){if(!orchardScene)return toast("تعذّر تشغيل المعاينة ثلاثية الأبعاد.");orchardScene.select(p.id,true);orchardScene.action(kind,p.id);return;}
+ if(orchardAnimating||!orchardReady||!orchardScene)return;
+ const p=orchardPlants().find(x=>x.id===orchardSelected);if(!p||!orchardCareState(p).allow[kind])return;
+ const preview=orchardMode==="preview",scene=orchardScene,state=s,epoch=orchardEpoch;
  const plan=s.items.find(x=>x.id===p.planId),done=!p.completedOn&&p.planId&&plan?total(record(plan.id))>=target(plan):daily(today()).done;
- if(!Life.act(careState(),p.id,kind,careActivity(),today(),done))return toast("أكملي شروط العناية أولًا.");
- orchardActionUntil=Date.now()+2150;orchardScene?.select(p.id,true);orchardScene?.action(kind,p.id);gardenChanged();$("orchardDetail").innerHTML=orchardDetail();
- toast({water:"تم ري الغرسة",fertilize:"تم التسميد",harvest:"تم الحصاد وإضافة البذور",rescue:"تم إنقاذ الغرسة"}[kind]);
- if(kind==="harvest"&&orchardScene){const scene=orchardScene,id=p.id;setTimeout(()=>{if(orchardScene===scene&&orchardSelected===id)void captureOrchardPhoto(scene,[p],"harvest");},1300);}
+ if(!preview&&account&&(!s.gardenRemoteReady||s.gardenConflict))return toast("انتظري مزامنة الحديقة قبل العناية.");
+ if(!preview&&!Life.act(careState(),p.id,kind,careActivity(),today(),done))return toast("أكملي شروط العناية أولًا.");
+ if(!preview)gardenChanged();
+ focusOrchardViewport();orchardAnimating=true;orchardActionUntil=Date.now()+3200;
+ const viewport=$("orchardViewport"),hud=$("orchardHUD");
+ viewport.classList.add("performing");hud.inert=true;viewport.setAttribute("aria-busy","true");document.activeElement?.blur();
+ // Do not remount the world until the actual rendered animation has ended.
+ const finish=()=>{
+  if(epoch!==orchardEpoch||state!==s||scene!==orchardScene)return;
+  orchardAnimating=false;orchardActionUntil=0;viewport.classList.remove("performing");hud.inert=orchardImmersive;viewport.removeAttribute("aria-busy");
+  if($("orchardDetail"))$("orchardDetail").innerHTML=orchardDetail();
+  if(!preview)toast({water:"تم ري الغرسة",fertilize:"تم التسميد",harvest:"تم الحصاد وإضافة البذور",rescue:"تم إنقاذ الغرسة"}[kind]);
+  if(orchardRefreshPending){orchardRefreshPending=false;requestOrchardRefresh();}
+ };
+ try{
+  const started=scene.action(kind,p.id,{onComplete:finish,onMoment:()=>{if(kind==="harvest"&&!preview&&scene===orchardScene&&state===s)void captureOrchardPhoto(scene,[p],"harvest");}});
+  if(!started)finish();
+ }catch{finish();}
 }
-function orchardWalk(cmd,value=1){orchardScene?.walk(cmd,value);}
-function orchardPlot(delta){orchardIndex=Math.max(0,Math.min(Math.ceil(orchardGroupPlants().length/orchardPageSize())-1,orchardIndex+delta));orchardSelected="";orchardPose=null;orchardResetPose=true;render();}
-function changeOrchardQuality(q){if(!["low","medium","high"].includes(q))return;orchardQuality=q;try{localStorage.setItem("ghiras-olive-quality",q);}catch{}render();}
+function orchardWalk(cmd,value=1){if(!orchardAnimating)orchardScene?.walk(cmd,value);}
+function orchardPlot(delta){if(orchardAnimating)return;orchardIndex=Math.max(0,Math.min(Math.ceil(orchardGroupPlants().length/orchardPageSize())-1,orchardIndex+delta));orchardSelected="";orchardPose=null;orchardResetPose=true;render();}
+function changeOrchardQuality(q){if(orchardAnimating){if($("orchardQuality"))$("orchardQuality").value=orchardQuality;return;}if(!["low","medium","high"].includes(q))return;orchardQuality=q;try{localStorage.setItem("ghiras-olive-quality",q);}catch{}render();}
 function unmountOrchard(){
- orchardEpoch++;if(orchardScene){if(!orchardResetPose)orchardPose=orchardScene.pose();orchardScene.dispose();orchardScene=null;}orchardResetPose=false;
+ orchardEpoch++;orchardReady=false;orchardAnimating=false;orchardActionUntil=0;orchardRefreshPending=false;clearTimeout(orchardRefreshTimer);if(page!=="orchard")orchardImmersive=false;document.body.classList.toggle("orchard-immersive",page==="orchard"&&orchardImmersive);if(orchardScene){if(!orchardResetPose)orchardPose=orchardScene.pose();orchardScene.dispose();orchardScene=null;}orchardResetPose=false;
 }
 function requestOrchardRefresh(){
- clearTimeout(orchardRefreshTimer);orchardRefreshTimer=setTimeout(()=>{if(page==="orchard"&&!$("modal").open)render();},Math.max(100,orchardActionUntil-Date.now()));
+ if(orchardAnimating){orchardRefreshPending=true;return;}clearTimeout(orchardRefreshTimer);orchardRefreshTimer=setTimeout(()=>{if(page==="orchard"&&!$("modal").open){if(orchardAnimating)orchardRefreshPending=true;else render();}},100);
+}
+// When a browser cannot initialize WebGL, keep plant care available through
+// a clearly labeled photographic fallback. No simulated snapshot enters memories.
+function mountOrchardFallback(host,list,status){
+ if(orchardScene){orchardScene.dispose();orchardScene=null;}
+ orchardReady=true;host.innerHTML='<div class="orchard-fallback"><img alt="" class="orchard-fallback-photo"><div class="orchard-fallback-effect" aria-hidden="true"></div></div>';
+ const view=host.firstElementChild,img=view.querySelector("img"),fx=view.querySelector(".orchard-fallback-effect");let timer=0,moment=0,busy=false,disposed=false,current=null;
+ const select=id=>{const p=list.find(x=>x.id===id);if(!p||disposed)return;current=p;img.src=plantThumbnail(p);img.alt=Life.species[p.species].name+" — صورة مرجعية";};
+ const api={select,walk(){},pose:()=>null,snapshot:()=>Promise.resolve(null),action(kind,id,callbacks={}){
+  if(busy||disposed)return false;select(id);if(!current)return false;busy=true;
+  view.dataset.effect=kind;
+  fx.replaceChildren();for(let n=0;n<18;n++){let dot=document.createElement("i");dot.style.setProperty("--i",n);dot.style.setProperty("--spread",((n*37)%100)+"%");fx.append(dot);}
+  moment=setTimeout(()=>{if(!disposed)callbacks.onMoment?.();},1700);
+  timer=setTimeout(()=>{if(disposed)return;busy=false;delete view.dataset.effect;fx.replaceChildren();callbacks.onComplete?.();},2350);
+  return true;
+ },dispose(){disposed=true;clearTimeout(timer);clearTimeout(moment);host.replaceChildren();}};
+ orchardScene=api;orchardChoose(orchardSelected,false);status.textContent="عرض صور بديل • الرسومات ثلاثية الأبعاد غير متاحة على هذا المتصفح؛ العناية والحفظ يعملان.";
+ const viewport=$("orchardViewport");viewport.classList.add("fallback-view");viewport.querySelectorAll(".orchard-movement button,.orchard-view-tools button:not(.orchard-hide-hud)").forEach(b=>{b.disabled=true;});
+ if(orchardNeedsScroll){orchardNeedsScroll=false;focusOrchardViewport();}
 }
 async function mountOrchard(){
- const host=$("orchardCanvas");if(!host||orchardKind!=="olive")return;
- const epoch=++orchardEpoch;const status=$("orchardLoadStatus");const list=orchardPlants();
+ const host=$("orchardCanvas");if(!host)return;
+ if(orchardImmersive)$("orchardHUD").inert=true;const epoch=++orchardEpoch;const status=$("orchardLoadStatus");const list=orchardPlants();
  try{
   orchardModule??=import(new URL("dist/orchard-scene.js",document.baseURI).href);const module=await orchardModule;
   if(epoch!==orchardEpoch||!host.isConnected)return;
-  const scene=await module.createOrchard(host,{quality:orchardQuality,plants:list.map(p=>({...p,displayName:orchardName(p)})),today:today(),night:night(),season:season(),pose:orchardPose,onSelect:id=>orchardChoose(id,false),onReady:()=>{if(epoch===orchardEpoch){status.textContent="البستان جاهز للتجول.";orchardChoose(orchardSelected,false);if(orchardNeedsScroll){orchardNeedsScroll=false;focusOrchardViewport();}}}});
+  const scene=await module.createOrchard(host,{quality:orchardQuality,orchardName:Annual.orchardNames[orchardKind],plants:list.map(p=>({...p,displayName:orchardName(p)})),today:today(),night:night(),season:season(),pose:orchardPose,onSelect:id=>orchardChoose(id,false),onContextLost:()=>{if(epoch!==orchardEpoch)return;orchardAnimating=false;mountOrchardFallback(host,orchardPlants(),status);}});
   if(epoch!==orchardEpoch||!host.isConnected){scene.dispose();return;}
   orchardScene=scene;await scene.ready;
-  if(epoch===orchardEpoch&&orchardMode==="personal")void captureOrchardPhoto(scene,list);
+  if(epoch!==orchardEpoch||!host.isConnected)return;orchardReady=true;status.textContent="البستان جاهز للتجول.";orchardChoose(orchardSelected,false);if(orchardNeedsScroll){orchardNeedsScroll=false;focusOrchardViewport();}
+  if(orchardMode==="personal")void captureOrchardPhoto(scene,list);
  }catch{
   if(epoch!==orchardEpoch)return;
-  if(orchardScene){orchardScene.dispose();orchardScene=null;}
-  host.innerHTML='<div class="orchard-unavailable"><p>تعذّر تشغيل المجسمات على هذا الجهاز. جرّبي جودة منخفضة أو متصفحًا حديثًا.</p><button onclick="changeOrchardQuality(\'low\')">تشغيل منخفض</button><button onclick="go(\'care\')">حديقة العناية السابقة</button></div>';
-  status.textContent="العناية السابقة وسجلاتك ما زالت متاحة.";
+  mountOrchardFallback(host,list,status);
  }
 }
 function orchardLinkedThumbnail(planId,plants=allOrchardPlants()){
@@ -136,22 +205,14 @@ function orchardLinkedThumbnail(planId,plants=allOrchardPlants()){
 }
 function openPlanOlive(planId){const list=allOrchardPlants().filter(p=>p.planId===planId),p=list.find(x=>!x.completedOn)||list.at(-1);if(p)openOwnedOlive(p.id);}
 function openOwnedOlive(id){
- const p=allOrchardPlants().find(x=>x.id===id);if(!p)return;
- orchardKind=Annual.orchardGroup(p.species);const list=orchardGroupPlants(),index=list.findIndex(x=>x.id===id);orchardMode="personal";orchardIndex=Math.floor(index/orchardPageSize());orchardSelected=id;orchardPose=null;orchardResetPose=true;orchardNeedsScroll=true;go("orchard");
+ if(orchardAnimating)return; const p=allOrchardPlants().find(x=>x.id===id);if(!p)return;
+ orchardImmersive=false;orchardKind=Annual.orchardGroup(p.species);const list=orchardGroupPlants(),index=list.findIndex(x=>x.id===id);orchardMode="personal";orchardIndex=Math.floor(index/orchardPageSize());orchardSelected=id;orchardPose=null;orchardResetPose=true;orchardNeedsScroll=true;go("orchard");
 }
 function renameOrchardPlant(){
  const p=careState()?.plants.find(x=>x.id===orchardSelected);if(!p)return;
  modal(`<form id="plantNameForm"><h2>اسم الغرسة</h2><label>اسم خاص<input name="name" maxlength="60" required value="${esc(p.name||orchardName(p))}"></label><button class="primary">حفظ</button><button type="button" onclick="closeModal()">إلغاء</button></form>`);
  $("plantNameForm").onsubmit=e=>{e.preventDefault();const value=e.target.elements.name.value.trim().slice(0,60);if(!value)return;p.name=value;careState().revision++;gardenChanged();closeModal();render();};
 }
-// Until each species' GLB is approved, its independent orchard shows a
-// functional per-plant record and care panel, never a falsely labeled olive.
-function otherOrchardPage(){
- const all=orchardGroupPlants(),list=orchardPlants();
- if(!list.some(p=>p.id===orchardSelected))orchardSelected=list[0]?.id||"";
- return `<section class="card other-orchard-header"><img class="orchard-banner-photo" src="${plantPhoto(orchardKind)}" alt="${esc(Annual.orchardNames[orchardKind])}" width="300" height="300"><div class="row wrap"><h2>${Annual.orchardNames[orchardKind]}</h2><button onclick="go('care')">البساتين</button></div><p>${fmt(all.length)} غرسات • ${fmt(all.filter(p=>p.completedOn).length)} معمّرة • ${fmt(all.filter(p=>p.status!=="healthy").length)} تحتاج العناية</p><p class="muted">هذا البستان يعمل من حيث الزراعة والنمو والعناية والحفظ. مجسماته الواقعية قيد التطوير؛ المعاينة ثلاثية الأبعاد متاحة حاليًا في بستان الزيتون.</p><button class="primary" onclick="openOrchardPlant('','${orchardKind==="rare"?"":orchardKind}')">زراعة غرسة</button></section><section class="card"><div class="orchard-plants row wrap">${list.map(p=>`<button data-olive-id="${esc(p.id)}" class="${orchardSelected===p.id?"selected":""}" onclick="orchardChoose('${esc(p.id)}')"><img class="orchard-plant-photo" src="${plantThumbnail(p)}" alt="" width="60" height="60" loading="lazy">${esc(orchardName(p))}<small>${esc(Life.species[p.species].name)} · ${p.label||Life.stages[p.level]}</small></button>`).join("")}</div><div id="orchardDetail" class="orchard-record-panel">${orchardDetail()}</div><div class="row"><button onclick="orchardPlot(-1)" ${orchardIndex===0?"disabled":""}>السابق</button><small>المساحة ${orchardIndex+1} / ${Math.max(1,Math.ceil(all.length/orchardPageSize()))}</small><button onclick="orchardPlot(1)" ${(orchardIndex+1)*orchardPageSize()>=all.length?"disabled":""}>التالي</button></div></section>`;
-}
-
 // Actual WebGL photographs, not stock images or simulated old dates.
 // Keep JPEGs outside the account JSON and private to this device / profile.
 const orchardPhotoUrls=new Set();
@@ -163,7 +224,7 @@ function openPhotoDB(){return new Promise((resolve,reject)=>{
 function photoRequest(req){return new Promise((ok,fail)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);});}
 async function captureOrchardPhoto(scene,plants,event="visit"){
  if(!scene||!plants.length||orchardMode!=="personal")return;
- const owner=storageKey(),state=s,date=today(),year=date.slice(0,4),month=date.slice(0,7),monthKey=owner+"|month|"+month+"|"+orchardIndex;
+ const owner=storageKey(),state=s,date=today(),year=date.slice(0,4),month=date.slice(0,7),monthKey=owner+"|month|"+month+"|"+(orchardKind==="olive"?"":orchardKind+"|")+orchardIndex;
  const milestones=plants.filter(p=>p.annual&&!p.annual.companion).map(p=>({id:owner+"|plant|"+p.id+"|"+(event==="harvest"?"first-harvest":"stage-"+p.stage),label:event==="harvest"?"أول حصاد":p.label||"مرحلة نمو"}));
  const keys=[{id:monthKey,label:"زيارة البستان"},...milestones];
  let database;

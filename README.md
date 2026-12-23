@@ -93,3 +93,6 @@ deleting prior days; unsynced completion intents are saved to the usual queue.
 Ordinary manual corrections exclude the separately reversible completion
 amount. Run `node tests/goal-completion.js` for the isolated database and
 client regression tests.
+
+### Orchard HUD and all-species 3D beta
+Every unlocked orchard uses the same WebGL viewport and compact glass HUD. Plant details are on demand, care actions retain existing requirements and save once before rendering. Camera eases into the interaction and blocks movement/actions until completion; immersive view restores with the eye or Escape. Existing olive GLBs are unchanged; other species have original instanced procedural preview meshes pending final botanical GLB approval. Browsers without WebGL use a clearly labeled photo fallback that still runs/saves care. No database schema changes. Run `node tests/orchard-hud.js` to exercise species geometry and camera framing.

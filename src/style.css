@@ -1096,3 +1096,68 @@ button.goal-done:hover{background:rgba(143,174,155,.44)}
 button.goal-done.is-complete,button.goal-done.is-complete:disabled{color:#246244;background:rgba(143,174,155,.46);border-color:rgba(73,126,99,.5);opacity:1;cursor:default}
 .goal-undo{color:#426b80}
 @media(max-width:760px){.goal-completion{gap:7px;margin-top:10px}button.goal-done{min-width:90px;min-height:44px}}
+
+/* Minimal glass HUD, shared by every interactive orchard. The center/bottom
+   of the canvas stays open for soil, trunks and actual care animations. */
+.orchard-viewport{min-height:0;position:relative}
+.orchard-canvas{height:clamp(480px,67dvh,730px)}
+.orchard-hud,.orchard-overlay{position:absolute;inset:0;pointer-events:none}
+.orchard-hud{z-index:2;transition:opacity .22s ease}
+.orchard-hud button{pointer-events:auto}
+.orchard-summary,.orchard-action,.orchard-info,.orchard-movement button,.orchard-view-tools button,.orchard-restore-hud{
+ color:#294f5b;background:rgba(246,243,235,.87);border:1px solid rgba(255,255,255,.83);
+ -webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);box-shadow:0 2px 12px #243e3527;
+}
+.orchard-summary{position:absolute;inset-block-start:12px;inset-inline-start:12px;display:flex;align-items:center;gap:9px;
+ max-width:calc(100% - 24px);padding:2px 8px 2px 3px;border-radius:30px;font-size:.86rem;min-height:46px;pointer-events:auto}
+.orchard-summary-name{font-weight:700;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orchard-health{color:#386a50;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.orchard-info,.orchard-restore-hud,.orchard-hide-hud{display:grid;place-items:center;min-width:44px;width:44px;height:44px;min-height:44px;border-radius:50%;padding:0;flex:none}
+.orchard-summary .orchard-info{background:rgba(255,255,255,.45);box-shadow:none;border:0}
+.orchard-hud svg,.orchard-restore-hud svg{width:22px;height:22px;display:block}
+.orchard-action-rail{position:absolute;inset-inline-start:12px;top:50%;transform:translateY(-42%);display:flex;flex-direction:column;align-items:center;gap:8px}
+.orchard-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:59px;height:59px;min-height:59px;padding:0;border-radius:50%;font-size:.73rem;font-weight:700;line-height:1.1}
+.orchard-action:disabled{opacity:.55;color:#37534e;box-shadow:none;cursor:not-allowed}
+.orchard-action:not(:disabled):hover,.orchard-action:not(:disabled):focus-visible{background:#e5f1e5;border-color:#86a799}
+.orchard-action svg{width:23px;height:23px}
+.orchard-movement{left:12px;bottom:12px}
+.orchard-movement button{width:44px;height:44px;min-height:44px;display:grid;place-items:center;border-radius:12px}
+.orchard-view-tools{top:auto;bottom:12px;right:12px;left:auto;align-items:center;gap:5px;flex-wrap:nowrap}
+.orchard-view-tools button{min-height:44px;border-radius:22px;padding:0 10px;font-size:.77rem}
+.orchard-view-tools .orchard-hide-hud{padding:0}
+.orchard-viewport.performing .orchard-hud,.orchard-viewport.immersive .orchard-hud{opacity:0;visibility:hidden;pointer-events:none}
+.orchard-viewport.performing .orchard-hud *, .orchard-viewport.immersive .orchard-hud *{pointer-events:none!important}
+.orchard-viewport.immersive{position:fixed;inset:0;z-index:1000;border-radius:0;width:100%;height:100dvh;background:#cddbd8}
+.orchard-viewport.immersive .orchard-canvas{height:100%;width:100%}
+body.orchard-immersive{overflow:hidden}
+.orchard-restore-hud{position:absolute;z-index:5;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));opacity:.82}
+.orchard-restore-hud[hidden]{display:none}
+.orchard-viewport.performing .orchard-restore-hud{visibility:hidden}
+@media(max-width:660px){
+ .orchard-canvas{height:clamp(420px,64dvh,610px)}
+ .orchard-summary{inset-block-start:8px;inset-inline-start:8px;max-width:calc(100% - 16px);font-size:.8rem;gap:5px}
+ .orchard-summary-name{max-width:min(57vw,250px)}
+ .orchard-action-rail{inset-inline-start:8px;gap:6px;top:53%;transform:translateY(-55%)}
+ .orchard-action{width:51px;height:51px;min-height:51px;font-size:.69rem;gap:1px}
+ .orchard-action svg{width:20px;height:20px}
+ .orchard-movement{bottom:9px;left:8px}
+ .orchard-movement button{width:44px;height:44px;min-height:44px}
+ .orchard-view-tools{bottom:9px;right:8px;gap:4px;flex-wrap:wrap;max-width:calc(100% - 152px);justify-content:flex-end}
+ .orchard-view-tools button{font-size:.69rem;padding:0 7px}
+ .orchard-view-tools .orchard-hide-hud{padding:0}
+}
+@media(max-width:350px){.orchard-view-tools{max-width:143px;gap:3px}.orchard-view-tools button{padding:0 5px}.orchard-action-rail{top:50%}}
+@media(prefers-reduced-motion:reduce){.orchard-hud{transition:none}}
+/* Honest compatibility mode: real reference photos, no claim of 3D. */
+.orchard-fallback{position:absolute;inset:0;overflow:hidden;background:#dceaf0;display:grid;place-items:center}
+.orchard-fallback-photo{width:100%;height:100%;object-fit:cover;object-position:center;transition:transform .65s ease;filter:saturate(.93)}
+.orchard-fallback[data-effect] .orchard-fallback-photo{transform:scale(1.16);transform-origin:50% 70%}
+.orchard-fallback-effect{position:absolute;inset:22% 27% 11%;pointer-events:none}
+.orchard-fallback-effect i{position:absolute;left:var(--spread);top:4%;width:8px;height:13px;border-radius:55% 45% 60% 40%;background:#b7e8f5;opacity:0;animation:orchard-fallback-drop 1.15s ease-in infinite;animation-delay:calc(var(--i)*55ms)}
+.orchard-fallback[data-effect=fertilize] i{border-radius:50%;width:7px;height:7px;background:#796044}
+.orchard-fallback[data-effect=harvest] i{width:12px;height:12px;border-radius:50%;background:#74864a;animation-direction:alternate}
+.orchard-fallback[data-effect=rescue] i{background:#f1f8db;box-shadow:0 0 8px #f5fbdc;animation:orchard-fallback-rescue 1.2s ease infinite;animation-delay:calc(var(--i)*55ms)}
+@keyframes orchard-fallback-drop{0%{opacity:0;transform:translateY(0)}20%{opacity:.86}90%{opacity:.8}100%{opacity:0;transform:translateY(240px)}}
+@keyframes orchard-fallback-rescue{0%,100%{opacity:0;transform:scale(.5)}50%{opacity:.9;transform:translateY(60px) scale(1.3)}}
+.fallback-view .orchard-movement,.fallback-view .orchard-view-tools button:not(.orchard-hide-hud){display:none}
+@media(prefers-reduced-motion:reduce){.orchard-fallback-photo{transition:none}.orchard-fallback-effect i{animation:none;opacity:.65;top:60%}}
