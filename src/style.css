@@ -1161,3 +1161,29 @@ body.orchard-immersive{overflow:hidden}
 @keyframes orchard-fallback-rescue{0%,100%{opacity:0;transform:scale(.5)}50%{opacity:.9;transform:translateY(60px) scale(1.3)}}
 .fallback-view .orchard-movement,.fallback-view .orchard-view-tools button:not(.orchard-hide-hud){display:none}
 @media(prefers-reduced-motion:reduce){.orchard-fallback-photo{transition:none}.orchard-fallback-effect i{animation:none;opacity:.65;top:60%}}
+
+/* The entire property is one scene. These chips change viewpoint in place;
+   they never mount a separate orchard page. */
+.world-nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.world-nav button{font-size:.83rem;border-radius:22px;padding:8px 13px;background:#f6f3eb;color:#426b80;min-height:44px}
+.world-nav button.selected{background:#dce9df;color:#365d49;border-color:#8fae9b;box-shadow:inset 0 0 0 1px #9bb5a3}
+.world-nav small{color:#566e60;margin-inline-start:4px}
+.world-region{position:absolute;top:13px;left:12px;max-width:40%;background:rgba(246,243,235,.9);color:#294f5b;border:1px solid #fff9;box-shadow:0 2px 12px #243e3527;backdrop-filter:blur(6px);padding:8px 12px;border-radius:20px;font-size:.78rem;font-weight:700;pointer-events:none}
+.world-empty{padding:10px 14px;margin:0}
+.world-pages{padding:0 10px 10px}
+.orchard-viewport.immersive .world-region,.orchard-viewport.performing .world-region{visibility:hidden}
+.world-fallback{background:#bacba6}
+.world-map-wrap{position:absolute;inset:0;display:grid;place-items:center;overflow:auto;padding:16px 7px;background:radial-gradient(#d8e3be,#a6b890)}
+.world-map{position:relative;width:min(100%,760px);max-height:100%;min-height:210px;background:#a2b580;border-radius:10px;box-shadow:inset 0 0 34px #59754935;direction:ltr;overflow:hidden}
+.world-map-plot,.world-map-path,.world-map-house,.world-map-label,.world-map-tree{position:absolute;transform:translate(-50%,-50%);margin:0}
+.world-map-plot{border:1px solid #7e9167;background:#93aa72;border-radius:4px}
+.world-map-path{background:#e2d2b6;border:1px solid #cfc09e;pointer-events:none}
+.world-map-house{min-height:42px!important;padding:4px 8px!important;line-height:1.25;font-size:.74rem;border-radius:8px;background:#f0dfbd;color:#554c37;z-index:3;box-shadow:2px 4px 0 #ad997c}
+.world-map-label{font-size:.66rem;line-height:1.15;min-height:30px;padding:3px 5px;border-radius:7px;max-width:28%;white-space:normal;color:#324f45;background:#f6f3ebee;z-index:4}
+.world-map-tree{width:20px;height:20px;min-height:0!important;min-width:0!important;border-radius:50%;padding:0!important;background:var(--tree,#729057);box-shadow:0 1px 0 3px #bca483;z-index:2;border:1px solid #5d7854}
+.world-map-tree:hover,.world-map-tree:focus-visible{outline:2px solid #fff}
+.world-back-map{position:absolute;bottom:60px;left:12px;z-index:4;background:#f6f3ebed}
+.orchard-viewport.world-fallback-active .orchard-view-tools button:not(.orchard-hide-hud){display:block}
+.world-fallback [hidden]{display:none!important}
+.orchard-viewport.immersive .world-back-map,.orchard-viewport.performing .world-back-map{visibility:hidden}
+@media(max-width:660px){.world-nav{flex-wrap:nowrap;overflow-x:auto;padding:2px 0 5px}.world-nav button{flex:none;font-size:.77rem;padding:6px 10px}.world-region{top:65px;left:8px;padding:6px 9px;font-size:.72rem}.world-map-tree{width:16px;height:16px}.world-map-label{font-size:.61rem;min-height:27px}.world-map-wrap{padding:8px}}

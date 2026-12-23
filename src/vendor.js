@@ -9,6 +9,7 @@ import * as rewards from "./reward-policy.js";
 import * as identity from "./dhikr-identity.js";
 import * as annual from "./annual-growth.js";
 import * as life from "./garden-life.js";
+import * as world from "./orchard-world.js";
 if (Capacitor.isNativePlatform()) clearOldExports();
 const endpoint = "https://lzezjvshyaulfvsvyvcn.supabase.co";
 async function connectionCheck() {
@@ -36,6 +37,7 @@ window.Ghiras = {
   nativeShare: Capacitor.isNativePlatform() ? nativeShare : null,
   drawGarden,
   life,
+  world,
   annual,
   identity,
   rewards,

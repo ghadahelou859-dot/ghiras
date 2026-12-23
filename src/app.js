@@ -570,9 +570,9 @@ function render() {
   document.body.dataset.season=season();
   document.body.dataset.light=night()?"night":"day";
   document.body.dataset.weather="unconfigured";
-  document.body.dataset.world=page==="orchard"&&(orchardMode==="preview"||orchardGroupPlants().length)?"orchard":"terrace";
+  document.body.dataset.world=page==="orchard"?"orchard":"terrace";
   document.body.dataset.page=page;
-  let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",orchard:Annual.orchardNames[orchardKind]||"البستان",memories:"حديقة الذكريات",treasures:"كنوز غِراسي"}[page] || "الإعدادات");
+  let title = pages.find((x) => x[0] === page)?.[2] || ({care:"حديقة العناية",orchard:"عالم غِراس",memories:"حديقة الذكريات",treasures:"كنوز غِراسي"}[page] || "الإعدادات");
   $("heading").textContent = title;
   $("date").textContent = (s.offset ? "محاكاة اليوم • " : "") + today();
   const current=navCurrent();
