@@ -173,6 +173,38 @@ function record(id, k = today(), create = false) {
   );
 }
 const total = (r) => (r?.inside || 0) + (r?.manual || 0);
+const completionAmount = (r) => (r?.completions || []).reduce((sum, c) => sum + c.amount, 0);
+const ordinaryManual = (r) => Math.max(0, (r?.manual || 0) - completionAmount(r));
+function completePersonal(id, date = today()) {
+  if (date !== today()) { render(); return toast("بدأ يوم جديد. راجعي الهدف قبل التسجيل."); }
+  const x = active(date).find(i => i.id === id);
+  if (!x) return;
+  const t = target(x, date), n = Math.max(0, t - total(record(id, date)));
+  if (!n) return;
+  const r = record(id, date, true), token = uid();
+  r.goal ??= t;
+  r.completions ??= [];
+  r.completions.push({ id: token, amount: n });
+  r.manual += n;
+  enqueueCompletion(id, date, token);
+  if (s.vibrate) navigator.vibrate?.(35);
+  render();
+  toast("أضيف " + fmt(n) + " إلى هدفك الشخصي فقط 🌱");
+}
+function undoPersonalCompletion(id, date, token) {
+  if (date !== today()) { render(); return toast("بدأ يوم جديد. لم يتغير سجل الأمس."); }
+  const r = record(id, date), i = (r.completions || []).findIndex(c => c.id === token);
+  if (i < 0) return;
+  const [c] = r.completions.splice(i, 1);
+  r.manual -= c.amount;
+  enqueueCompletion(id, date, uid(), token);
+  render();
+  toast("تم التراجع عن " + fmt(c.amount) + " من زر تم فقط");
+}
+function completionControls(x, r, t) {
+  const done = total(r) >= t, last = r.completions?.at(-1), date = today();
+  return `<div class="goal-completion"><button type="button" class="goal-done ${done ? "is-complete" : ""}" onclick="completePersonal('${x.id}','${date}')" ${done ? "disabled" : ""}>${done ? "✓ مكتمل" : "تم"}</button>${last ? `<button type="button" class="small ghost goal-undo" onclick="undoPersonalCompletion('${x.id}','${date}','${last.id}')" aria-label="تراجع عن تم لذكر ${esc(x.text)}">تراجع عن تم</button>` : ""}</div>`;
+}
 const active = (k = today()) =>
   s.items.filter((x) => x.created <= k && (!x.archived || x.archived > k));
 function target(x, k = today()) {
@@ -720,11 +752,11 @@ function adhkar() {
         : null;
     return `<div class="card focus-counter ${s.quiet ? "quiet" : ""}"><div class="row"><button class="small ghost" onclick="focusId=null;focusCampaign=null;render()">رجوع</button><button class="small" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "إخفاء العدد"}</button></div><div class="eyebrow">${c ? esc(c.name) : "جلسة ذكر هادئة"}</div><h2>${esc(x.text)}</h2><p class="muted">خذ وقتك واستحضر المعنى.</p><button class="tap" aria-label="تسجيل ذكر واحد" onclick="tap('${x.id}',1)"><span>اذكر الله<b class="count">${fmt(total(r))}</b></span></button><div class="count">الهدف ${target(x)} ${bar((total(r) / target(x)) * 100)}<p>من العداد ${r.inside} • يدوي ${r.manual}</p></div><button class="ghost" onclick="tap('${x.id}',-1)">تراجع عن ضغطة</button><button onclick="focusId=null;focusCampaign=null;render()">إنهاء الجلسة</button></div>`;
   }
-  return `${account && !s.items.length ? '<div class="card"><h2>ابدأ بخطوة صغيرة</h2><p>سبعة أذكار، عشر مرات لكل ذكر. تستطيع تعديل الأهداف أو إضافة ذكر من اختيارك.</p><button class="primary" onclick="starterPlan()">إضافة ورد البداية</button></div>' : ""}<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}${freeLinkSummary()}<div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="dhikr-list ${s.quiet ? "quiet" : ""}">${active()
+  return `${account && !s.items.length ? '<div class="card"><h2>ابدأ بخطوة صغيرة</h2><p>سبعة أذكار، عشر مرات لكل ذكر. تستطيع تعديل الأهداف أو إضافة ذكر من اختيارك.</p><button class="primary" onclick="starterPlan()">إضافة ورد البداية</button></div>' : ""}<div class="card"><div class="row wrap"><div><h2>ورد اليوم</h2><p class="muted">${d.progress} من ${d.goal} • ${d.pct}%</p></div><button class="primary" onclick="editItem()">+ ذكر جديد</button></div>${bar(d.pct)}${freeLinkSummary()}<p class="muted goal-done-hint">عند ختم وردك بمسبحة خارجية، اضغطي «تم» لتسجيل العدد المتبقي شخصيًا فقط.</p><div class="row wrap"><button class="small ghost" onclick="manualForm()">إدخال من مسبحة خارجية</button><button class="small ghost" onclick="s.quiet=!s.quiet;render()">${s.quiet ? "إظهار العدد" : "وضع هادئ"}</button></div></div><div class="dhikr-list ${s.quiet ? "quiet" : ""}">${active()
     .map((x) => {
       let r = record(x.id),
         t = target(x);
-      return `<div class="entry card dhikr-entry"><div class="row"><div style="flex:1;min-width:0"><h3>${esc(x.text)}</h3><div class="count"><small>${fmt(total(r))} / ${t} ${total(r) >= t ? "✓" : ""} • ${r.inside} عداد + ${r.manual} يدوي</small>${bar((total(r) / t) * 100)}</div></div><div class="controls"><button class="minus" onclick="tap('${x.id}',-1)" aria-label="تراجع">−</button><button class="plus" onclick="tap('${x.id}',1)" aria-label="تسجيل ذكر واحد">+</button></div></div>${orchardLinkedThumbnail(x.id,oliveList)}<div class="row wrap dhikr-actions"><small>${x.fixed ? "عدد مأثور ثابت" : x.plan.paused ? "الهدف ثابت مؤقتًا" : t === x.plan.max ? "بلغت الهدف النهائي" : `+${x.plan.step} كل ${x.plan.interval} ${x.plan.mode === "completed" ? "يوم مكتمل" : "أيام"}`}</small><div><button class="small ghost" onclick="startSession('${x.id}')">جلسة</button> <button class="small ghost" onclick="manualForm('${x.id}')">يدوي</button> <button class="small ghost" onclick="editItem('${x.id}')">تعديل</button></div></div></div>`;
+      return `<div class="entry card dhikr-entry"><div class="row"><div style="flex:1;min-width:0"><h3>${esc(x.text)}</h3><div class="count"><small>${fmt(total(r))} / ${t} ${total(r) >= t ? "✓" : ""} • ${r.inside} عداد + ${r.manual} يدوي</small>${bar((total(r) / t) * 100)}</div></div><div class="controls"><button class="minus" onclick="tap('${x.id}',-1)" aria-label="تراجع">−</button><button class="plus" onclick="tap('${x.id}',1)" aria-label="تسجيل ذكر واحد">+</button></div></div>${completionControls(x,r,t)}${orchardLinkedThumbnail(x.id,oliveList)}<div class="row wrap dhikr-actions"><small>${x.fixed ? "عدد مأثور ثابت" : x.plan.paused ? "الهدف ثابت مؤقتًا" : t === x.plan.max ? "بلغت الهدف النهائي" : `+${x.plan.step} كل ${x.plan.interval} ${x.plan.mode === "completed" ? "يوم مكتمل" : "أيام"}`}</small><div><button class="small ghost" onclick="startSession('${x.id}')">جلسة</button> <button class="small ghost" onclick="manualForm('${x.id}')">يدوي</button> <button class="small ghost" onclick="editItem('${x.id}')">تعديل</button></div></div></div>`;
     })
     .join(
       "",
@@ -877,7 +909,7 @@ function manualForm(id) {
     return;
   }
   modal(
-    `<form id="manual"><div class="row"><h2>إضافة ذكر خارجي</h2><button type="button" onclick="closeModal()">×</button></div><div class="note">هذا العدد يضاف إلى الحديقة الشخصية فقط، ولا يشارك في الحديقة الجماعية.</div><div class="formgrid"><label class="full">الذكر<select name="id">${items.map((x) => `<option value="${x.id}" ${id === x.id ? "selected" : ""}>${esc(x.text)}</option>`).join("")}</select></label><label>عدد التكرارات<input name="n" type="number" min="0" max="1000000" required value="10"></label><label>اليوم<input name="date" type="date" value="${today()}" max="${today()}" required></label><label class="full">نوع العملية<select name="op"><option value="add">إضافة إلى العدد السابق</option><option value="set">تصحيح العدد اليدوي الكلي</option></select></label></div><button class="primary">حفظ شخصيًا</button></form>`,
+    `<form id="manual"><div class="row"><h2>إضافة ذكر خارجي</h2><button type="button" onclick="closeModal()">×</button></div><div class="note">هذا العدد يضاف إلى الحديقة الشخصية فقط، ولا يشارك في الحديقة الجماعية.</div><div class="formgrid"><label class="full">الذكر<select name="id">${items.map((x) => `<option value="${x.id}" ${id === x.id ? "selected" : ""}>${esc(x.text)}</option>`).join("")}</select></label><label>عدد التكرارات<input name="n" type="number" min="0" max="1000000" required value="10"></label><label>اليوم<input name="date" type="date" value="${today()}" max="${today()}" required></label><label class="full">نوع العملية<select name="op"><option value="add">إضافة إلى العدد السابق</option><option value="set">تصحيح العدد اليدوي (غير زر تم)</option></select></label></div><button class="primary">حفظ شخصيًا</button></form>`,
   );
   $("manual").onsubmit = (e) => {
     e.preventDefault();
@@ -891,8 +923,9 @@ function manualForm(id) {
     let r = record(x.id, k, true),
       n = num(d.get("n"));
     if (n || r.manual) r.goal ??= target(x, k);
-    enqueue(x.id, k, "manual", d.get("op") === "set" ? n - r.manual : n);
-    r.manual = d.get("op") === "set" ? n : r.manual + n;
+    const delta = d.get("op") === "set" ? n - ordinaryManual(r) : n;
+    enqueue(x.id, k, "manual", delta);
+    r.manual += delta;
     closeModal();
     render();
     toast("تم التسجيل في حديقتك الشخصية فقط");

@@ -207,6 +207,15 @@ function enqueue(id, date, source, delta, undo = null) {
   schedule();
   return eid;
 }
+// Completion operations carry intent, not an asserted count. The server
+// computes the remaining goal under its per-account lock, including other devices.
+function enqueueCompletion(id, date, request, undo = null) {
+  if (!account) return;
+  s.queue.push({id:request, plan:id, day:date,
+    source:undo ? "complete_undo" : "complete", undo,
+    share:false, analytics:!!s.analytics, campaign:null});
+  schedule();
+}
 function planRow(x, user) {
   const p = x.plan;
   return {
@@ -298,6 +307,12 @@ function rebuild(events, targets = []) {
     });
     if (e.source === "manual") {
       r.manual += e.count_delta;
+      if (e.completion_id && e.count_delta > 0) {
+        r.completions ??= [];
+        let c = r.completions.find(c => c.id === e.completion_id);
+        if (!c) { c = {id:e.completion_id, amount:0}; r.completions.push(c); }
+        c.amount += e.count_delta;
+      }
       continue;
     }
     r.inside += e.count_delta;
@@ -511,11 +526,11 @@ async function reconcileManual() {
       if (op.source !== "manual" || applied.has(op.id)) continue;
       const day = (totals[op.day] ??= {});
       const record = (day[op.plan] ??= { manual: 0 });
-      if (record.manual + op.delta < 0) {
+      if (ordinaryManual(record) + op.delta < 0) {
         if (
           !confirm(
-            "الرصيد المتاح " +
-              record.manual +
+            "الرصيد اليدوي المتاح (دون زر تم) " +
+              ordinaryManual(record) +
               " بتاريخ " +
               op.day +
               ". إلغاء طلب خصم " +

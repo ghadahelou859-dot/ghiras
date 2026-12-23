@@ -78,3 +78,18 @@ no live weather service or permission is enabled. The approved terrace and
 logo are stable across themes; custom uploaded art remains in the admin
 preview. Anonymous public totals come from the existing Supabase RPC;
 guest-only samples are labelled local and not counted in the live total.
+
+### Daily personal goal completion
+Every personal dhikr card now has a daily "تم" button, which records only
+the remaining daily target as a private manual contribution. The green
+completed state derives from the total, regardless of source. Undo targets
+the exact completion request, not ordinary manual counts or counter presses.
+The additive `202612230010_daily_goal_completion.sql` migration extends the
+existing submission gateway: it computes the remaining target under its
+per-account transaction lock and records request IDs (including no-ops) in a
+private ledger. The existing ledger still drives streaks, annual growth and
+once-per-day rewards across devices. The local date resets the button without
+deleting prior days; unsynced completion intents are saved to the usual queue.
+Ordinary manual corrections exclude the separately reversible completion
+amount. Run `node tests/goal-completion.js` for the isolated database and
+client regression tests.

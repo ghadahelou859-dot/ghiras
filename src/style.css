@@ -1087,3 +1087,12 @@ body[data-world="orchard"] .sidebar {background:#f6f3eb;-webkit-backdrop-filter:
 @media(max-width:345px){.nav button{font-size:.65rem}.shell{padding-inline:8px}.orchard-type-card h3{font-size:.8rem}.stats{gap:4px}.stat small{font-size:.7rem}}
 @media(prefers-reduced-transparency:reduce){.card,.sidebar,.top,.dialog,.nav{background:#faf8f0;backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media print {body::before{display:none}.card{background:white;box-shadow:none;backdrop-filter:none}.shell{padding:0}}
+
+/* A personal completion is deliberately separate from the shared counter. */
+.goal-completion{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.goal-done-hint{margin:10px 0 6px;font-size:.88rem}
+button.goal-done{min-width:94px;min-height:44px;background:rgba(143,174,155,.25);color:#285b48;border:1px solid rgba(73,126,99,.45);font-weight:700}
+button.goal-done:hover{background:rgba(143,174,155,.44)}
+button.goal-done.is-complete,button.goal-done.is-complete:disabled{color:#246244;background:rgba(143,174,155,.46);border-color:rgba(73,126,99,.5);opacity:1;cursor:default}
+.goal-undo{color:#426b80}
+@media(max-width:760px){.goal-completion{gap:7px;margin-top:10px}button.goal-done{min-width:90px;min-height:44px}}
